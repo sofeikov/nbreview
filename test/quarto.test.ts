@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   authorNames, bibliographyPaths, cellInfo, cellOptions, includePaths, inlineExpr, joinPath, mergeMeta, metaValue, parentDirs, parseAttrs,
-  parseBibtex, readFrontMatter, shortcodeArgs,
+  formatReference, latexText, parseBibtex, readFrontMatter, referenceList, shortcodeArgs,
 } from '../src/core/quarto.ts';
 import { renderDocument, renderDocumentDiff } from '../src/mdDoc.ts';
 import { buildFileViewModel, fileLanguage, loadQuartoContext } from '../src/viewModel.ts';
@@ -22,11 +22,100 @@ test('parseAttrs reads an id, classes, values, and - for unnumbered', () => {
   assert.deepEqual(parseAttrs('callout-note'), { classes: ['callout-note'], values: {} });
 });
 
-test('parseBibtex reads family names and years', () => {
-  assert.deepEqual(bibliography.get('smith2020'), { authors: ['Smith', 'Doe'], year: '2020' });
-  assert.deepEqual(bibliography.get('lee2019'), { authors: ['Lee', 'Lee', 'Kim'], year: '2019' });
-  assert.deepEqual(bibliography.get('muller2021'), { authors: ['Muller'], year: '2021' });
-  assert.deepEqual(bibliography.get('team2018'), { authors: ['Real Analytics Team'], year: '2018' });
+test('parseBibtex reads names, years and the other fields', () => {
+  const families = (key: string) => bibliography.get(key)?.authors.map(n => n.family);
+  assert.deepEqual(bibliography.get('smith2020')?.authors, [{ family: 'Smith', given: 'Jane' }, { family: 'Doe', given: 'John' }]);
+  assert.equal(bibliography.get('smith2020')?.type, 'article');
+  assert.equal(bibliography.get('smith2020')?.year, '2020');
+  assert.deepEqual(families('lee2019'), ['Lee', 'Lee', 'Kim']);
+  assert.equal(bibliography.get('lee2019')?.fields.booktitle, 'Proceedings of ICML');
+  assert.deepEqual(families('muller2021'), ['Müller']);
+  assert.equal(bibliography.get('muller2021')?.year, '2021');
+  assert.deepEqual(bibliography.get('team2018')?.authors, [{ family: 'Real Analytics Team', given: '' }]);
+  assert.deepEqual(bibliography.get('waals1873')?.authors, [{ family: 'van der Waals', given: 'Johannes Diderik' }]);
+  assert.equal(bibliography.get('waals1873')?.fields.title, 'Over de Continuïteit');
+  const one = parseBibtex('@book{b, author = {{Barnes and Noble} and de la Fontaine, Jean and Doe, Jr, John}, editor = {Roe, R.}}').get('b')!;
+  assert.deepEqual(one.authors, [{ family: 'Barnes and Noble', given: '' }, { family: 'de la Fontaine', given: 'Jean' }, { family: 'Doe', given: 'John' }]);
+  assert.deepEqual(one.editors, [{ family: 'Roe', given: 'R.' }]);
+  assert.equal(one.year, 'n.d.');
+});
+
+test('latexText turns accents, letters, dashes and escapes into text', () => {
+  assert.equal(latexText(String.raw`M{\"u}ller, Fran\c{c}ois, {\'E}cole, Gau\ss{} \& {\O}rsted`), 'Müller, François, École, Gauß & Ørsted');
+  assert.equal(latexText(String.raw`pp. 1--2 --- \emph{Deep} {L}earning~now`), 'pp. 1–2 — Deep Learning now');
+  assert.equal(latexText(String.raw`Na\"{\i}ve \v{S}koda`), 'Naïve Škoda');
+});
+
+test('formatReference writes an entry in Chicago author-date', () => {
+  const ref = (key: string, suffix?: string) => formatReference(bibliography.get(key)!, suffix);
+  const plain = (key: string, suffix?: string) => ref(key, suffix).map(p => p.text).join('');
+  assert.equal(plain('smith2020'), 'Smith, Jane, and John Doe. 2020. “A Study of Things.” Journal of Things 12 (3): 45–67. https://doi.org/10.1000/things.12.');
+  assert.deepEqual(ref('smith2020').filter(p => p.em || p.href), [
+    { text: 'Journal of Things', em: true },
+    { text: 'https://doi.org/10.1000/things.12', href: 'https://doi.org/10.1000/things.12' },
+  ]);
+  assert.equal(plain('smith2020b', 'b'), 'Smith, Jane, and John Doe. 2020b. Another Book. 2nd ed. London: Real Press.');
+  assert.deepEqual(ref('smith2020b').find(p => p.em), { text: 'Another Book', em: true });
+  assert.equal(plain('lee2019'), 'Lee, Juho, Yoonho Lee, and Jungtaek Kim. 2019. “Set Transformer.” In Proceedings of ICML, 3744–3753. PMLR.');
+  assert.equal(plain('waals1873'), 'van der Waals, Johannes Diderik. 1873. “Over de Continuïteit.” PhD diss., Universiteit Leiden.');
+  assert.equal(plain('team2018'), 'Real Analytics Team. 2018.');
+  const authors = Array.from({ length: 11 }, (_x, i) => `P${i}, A`).join(' and ');
+  const many = parseBibtex(`@article{m, author = {${authors}}, title = {Why?}, year = 2001}`).get('m')!;
+  assert.equal(formatReference(many).map(p => p.text).join(''), 'P0, A, A P1, A P2, A P3, A P4, A P5, A P6, et al. 2001. “Why?”');
+  const edited = parseBibtex('@book{e, editor = {Roe, Rita and Poe, Paul}, title = {Essays}, year = 1999}').get('e')!;
+  assert.equal(formatReference(edited).map(p => p.text).join(''), 'Roe, Rita, and Paul Poe, eds. 1999. Essays.');
+});
+
+test('the reference list: cited and nocite entries, sorted, with letters for the same authors and year', () => {
+  const list = referenceList(bibliography, ['smith2020b', 'lee2019', 'smith2020', 'nobody']);
+  assert.deepEqual(list.keys, ['lee2019', 'smith2020', 'smith2020b']);
+  assert.deepEqual([...list.suffix], [['smith2020', 'a'], ['smith2020b', 'b']]);
+  assert.equal(list.shown, true);
+  assert.deepEqual(referenceList(bibliography, ['lee2019'], { nocite: '@muller2021, @team2018' }).keys, ['lee2019', 'muller2021', 'team2018']);
+  assert.equal(referenceList(bibliography, [], { nocite: '@*' }).keys.length, bibliography.size);
+  assert.equal(referenceList(bibliography, ['lee2019'], { 'suppress-bibliography': true }).shown, false);
+});
+
+test('Quarto: the reference list goes at the end under References, and citations link to it', () => {
+  const html = render('See [@smith2020; @smith2020b] and @lee2019.\n');
+  assert.match(text(html), /See \(Smith and Doe 2020a; Smith and Doe 2020b\) and Lee et al\. \(2019\)\./);
+  assert.match(html, /<a class="cite" href="#ref-smith2020" title="\[@smith2020; @smith2020b\]">/);
+  assert.match(html, /<h2>References<\/h2>\n<div id="refs" class="qdiv quarto-refs">\n<p id="ref-lee2019" class="csl-entry">Lee, Juho/);
+  assert.deepEqual([...html.matchAll(/id="ref-([^"]+)"/g)].map(m => m[1]), ['lee2019', 'smith2020', 'smith2020b']);
+  assert.match(html, /<p id="ref-smith2020" class="csl-entry">Smith, Jane, and John Doe\. 2020a\. “A Study of Things\.” <em>Journal of Things<\/em> 12 \(3\): 45–67\. <a href="https:\/\/doi\.org\/10\.1000\/things\.12">https:\/\/doi\.org\/10\.1000\/things\.12<\/a>\.<\/p>/);
+  assert.doesNotMatch(html, /ref-smith2020"[^>]*data-src/, 'the entries take no comments');
+  assert.match(render('---\nreference-section-title: Bibliography\n---\n\n@lee2019\n'), /<h2>Bibliography<\/h2>/);
+  assert.doesNotMatch(render('No citations.\n'), /References|csl-entry/);
+  assert.doesNotMatch(renderDocument(['@lee2019'], { quarto: true }), /csl-entry/, 'not without a bibliography');
+});
+
+test('Quarto: the reference list fills the #refs div, and front matter can add to it or hide it', () => {
+  const html = render('Intro [@lee2019].\n\n## Refs\n\n::: {#refs}\n:::\n\n## Appendix\n');
+  assert.match(html, /<div id="refs" class="qdiv quarto-refs">\n<p id="ref-lee2019" class="csl-entry">[^]*?<\/p>\n<\/div>\n<h2[^>]*>Appendix/);
+  assert.doesNotMatch(html, />References</);
+  assert.match(render('---\nnocite: |\n  @muller2021\n---\n\nText.\n\n::: {#refs}\n:::\n'), /id="ref-muller2021"/);
+  const hidden = render('---\nsuppress-bibliography: true\n---\n\n@lee2019\n\n::: {#refs}\n:::\n');
+  assert.doesNotMatch(hidden, /csl-entry/);
+  assert.match(hidden, /<span class="cite" title="@lee2019">Lee et al\. \(2019\)<\/span>/, 'no link to a list that is not shown');
+  assert.match(hidden, /not shown, as the document sets suppress-bibliography/);
+  assert.match(render('Text.\n\n::: {#refs}\n:::\n'), /quarto-refs-note">References: nothing is cited\./);
+  assert.match(renderDocument(lines('::: {#refs}\n:::\n'), { quarto: true }), /couldn’t read/);
+});
+
+test('Quarto: an included file\'s citations go into the document\'s one reference list', () => {
+  const context = { path: 'doc.qmd', includes: new Map([['part.qmd', 'See @lee2019.\n']]), bibliography };
+  const html = renderDocument(lines('Intro @smith2020.\n\n{{< include part.qmd >}}\n'), { quarto: true, context });
+  assert.deepEqual([...html.matchAll(/id="ref-([^"]+)"/g)].map(m => m[1]), ['lee2019', 'smith2020']);
+  assert.equal(html.match(/>References</g)?.length, 1);
+});
+
+test('Quarto diff marks a new entry of the reference list, and the words that changed in one', () => {
+  const { head } = renderDocumentDiff(lines('See @smith2020.\n'), lines('See @smith2020 and @lee2019.\n'), { quarto: true, base: { bibliography }, head: { bibliography } });
+  assert.match(head, /<p id="ref-lee2019" class="csl-entry md-added">/);
+  assert.match(head, /<p id="ref-smith2020" class="csl-entry">/, 'an unchanged entry is not marked');
+  const fixed = parseBibtex(fx('quarto.bib').replace('A {Study} of Things', 'A {Study} of Other Things'));
+  const d = renderDocumentDiff(lines('See @smith2020.\n'), lines('See @smith2020.\n'), { quarto: true, base: { bibliography }, head: { bibliography: fixed } });
+  assert.match(d.head, /<p id="ref-smith2020" class="csl-entry md-changed">.*<span class="x-ins">Other<\/span>/);
 });
 
 test('bibliography files are found relative to the document, inside the repository', () => {
@@ -127,8 +216,8 @@ test('Quarto diff marks a changed citation as one unit, and front matter fields 
     lines('---\ntitle: New\nformat: html\ntoc: true\n---\n\nSee [@lee2019].'),
     { quarto: true, base: { bibliography }, head: { bibliography } },
   );
-  assert.match(base, /<span class="x-del"><span class="cite" title="\[@smith2020\]">\(Smith and Doe 2020\)<\/span><\/span>/);
-  assert.match(head, /<span class="x-ins"><span class="cite" title="\[@lee2019\]">\(Lee et al\. 2019\)<\/span><\/span>/);
+  assert.match(base, /<span class="x-del"><a class="cite" href="#ref-smith2020" title="\[@smith2020\]">\(Smith and Doe 2020\)<\/a><\/span>/);
+  assert.match(head, /<span class="x-ins"><a class="cite" href="#ref-lee2019" title="\[@lee2019\]">\(Lee et al\. 2019\)<\/a><\/span>/);
   assert.match(base, /qmd-title md-changed" data-src="1-1">Old/);
   assert.match(head, /qmd-title md-changed" data-src="1-1">New/);
   assert.match(head, /qmd-meta md-added" data-src="3-3"><span class="qmd-key">toc/);
@@ -140,7 +229,7 @@ test('a .qmd file is rendered as a Quarto document on the review page', async ()
   assert.equal(fileLanguage('README.md'), 'markdown');
   const file = { filename: 'docs/paper.qmd', status: 'modified' as const, additions: 1, deletions: 1 };
   const ctx = await loadQuartoContext('docs/paper.qmd', fx('quarto-new.qmd'), async (p: string) => (p === 'docs/quarto.bib' ? fx('quarto.bib') : undefined));
-  assert.deepEqual(ctx?.bibliography?.get('smith2020'), { authors: ['Smith', 'Doe'], year: '2020' });
+  assert.deepEqual(ctx?.bibliography?.get('smith2020')?.authors.map(n => n.family), ['Smith', 'Doe']);
   assert.equal(await loadQuartoContext('docs/notes.md', fx('quarto-new.qmd'), async () => fx('quarto.bib')), undefined, 'only Quarto files');
   const vm = buildFileViewModel(file, fx('quarto-old.qmd'), fx('quarto-new.qmd'), { number: 1, title: 't', url: 'u' }, undefined, { quarto: { base: ctx, head: ctx } });
   const [c] = vm.cells;

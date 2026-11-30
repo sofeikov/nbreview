@@ -412,7 +412,11 @@ body.vscode-light .hljs-params, body.vscode-light .hljs-attr, body.vscode-light 
 .md-col .callout-warning { --callout: var(--vscode-charts-yellow, #bf8803); }
 .md-col .callout-caution { --callout: var(--vscode-charts-orange, #d18616); }
 .md-col .callout-important { --callout: var(--vscode-charts-red, #e51400); }
-.md-col .quarto-refs { font-style: italic; color: var(--muted); margin: 0.5em 0; }
+.md-col a.cite { text-decoration: none; }
+.md-col .quarto-refs { margin: 0.5em 0; }
+.md-col .quarto-refs-note { font-style: italic; color: var(--muted); }
+/* The reference list, with a hanging indent as Quarto's. */
+.md-col .csl-entry { padding-left: 1.5em; text-indent: -1.5em; margin: 0 0 0.5em; overflow-wrap: anywhere; }
 .md-col .qcell { margin: 0.5em 0; }
 .md-col .qcell pre { margin-top: 0; }
 .md-col .cell-label { font-size: 0.8em; color: var(--muted); font-family: var(--vscode-editor-font-family); }
