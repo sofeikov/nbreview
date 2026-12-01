@@ -698,7 +698,7 @@ if (location.search.includes('light')) {
 <script src="dist/overview.js"></script>
 <script>
 deliver({ type: 'overview', overview: window.__OVERVIEW__ });
-deliver({ type: 'progress', progress: { files: 4, viewed: 2, pending: 1, pendingReview: true, unresolved: 2, nextFile: 'src/xg/train.py' } });
+deliver({ type: 'progress', progress: { files: 4, viewed: 2, pending: 1, pendingReview: true, unresolved: 2, ownPr: false, nextFile: 'src/xg/train.py' } });
 deliver({ type: 'loading', loading: false });
 </script>
 </body>

@@ -1,10 +1,10 @@
 // The pull request Overview page: whether it can be merged and what is in the way (reviews,
 // checks, conflicts), the reviewer's own progress, the description, and the whole conversation
 // with each review's threads, as on github.com's Conversation tab. Its merge box merges, marks a
-// draft ready, updates the branch and deletes it after the merge; comments are made from the
-// review pages.
+// draft ready, updates the branch and deletes it after the merge. The "Your review" card submits
+// the review (comment, approve or request changes); comments are made from the review pages.
 import type { ReactionVM } from './protocol.ts';
-import type { CheckVM, MergeAction, OverviewHostMessage, OverviewMessage, OverviewVM, OvCommentVM, OvThreadVM, ProgressVM, TimelineVM, UserVM } from './overviewProtocol.ts';
+import type { CheckVM, MergeAction, OverviewHostMessage, OverviewMessage, OverviewVM, OvCommentVM, OvThreadVM, ProgressVM, ReviewEvent, TimelineVM, UserVM } from './overviewProtocol.ts';
 import type { MergeMethod, Reviewer, StatusLine, Tone } from '../core/prStatus.ts';
 import { REACTIONS, REACTION_NAMES } from '../core/reactions.ts';
 import { button, h, icon, timeAgo, type Child } from './dom.ts';
@@ -545,12 +545,20 @@ function renderProgress(): HTMLElement | false {
   }
   const pct = p.files ? Math.round((p.viewed / p.files) * 100) : 0;
   const done = p.files > 0 && p.viewed === p.files;
-  const next = done
-    ? button([icon('check-all'), 'Submit review…'], () => post({ type: 'submitReview' }), { class: 'primary wide' })
-    : button([p.viewed ? 'Continue reviewing' : 'Start reviewing', icon('arrow-right')], () => post({ type: 'nextFile' }), {
-      class: 'primary wide',
-      title: p.nextFile ? `Open ${p.nextFile}` : undefined,
-    });
+  const open = vm.pr.state === 'OPEN';
+  const toggleReview = () => {
+    review.open = !review.open;
+    review.error = undefined;
+    render();
+    if (review.open) {
+      requestAnimationFrame(() => app.querySelector<HTMLElement>('[data-focus-key="review-summary"]')?.focus());
+    }
+  };
+  const submit = button([icon('check-all'), 'Submit review', icon(review.open ? 'chevron-up' : 'chevron-down')], toggleReview, {
+    class: `${done ? 'primary' : 'ghost'} wide`,
+    title: 'Comment, approve or request changes',
+    'aria-expanded': review.open ? 'true' : 'false',
+  });
   return h('section', { class: 'card side-card mine' },
     h('div', { class: 'side-title' }, 'Your review', h('span', { class: 'spacer' }), h('span', { class: 'pct', text: `${pct}%` })),
     h('div', { class: `progress${done ? ' done' : ''}`, role: 'progressbar', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100' },
@@ -559,8 +567,110 @@ function renderProgress(): HTMLElement | false {
     h('div', { class: 'facts' },
       fact('edit', p.pending ? plural(p.pending, 'pending comment') : p.pendingReview ? 'Review started' : 'No pending comments', p.pending > 0 ? 'warning' : undefined),
       fact('comment-discussion', p.unresolved ? `${plural(p.unresolved, 'unresolved thread')}` : 'No unresolved threads', p.unresolved > 0 ? 'running' : undefined)),
-    vm.pr.state === 'OPEN' && next,
-    vm.pr.state === 'OPEN' && !done && (p.pending > 0 || p.pendingReview) && button([icon('check-all'), 'Submit review…'], () => post({ type: 'submitReview' }), { class: 'ghost wide' }));
+    open && !done && button([p.viewed ? 'Continue reviewing' : 'Start reviewing', icon('arrow-right')], () => post({ type: 'nextFile' }), {
+      class: 'primary wide',
+      title: p.nextFile ? `Open ${p.nextFile}` : undefined,
+    }),
+    open && submit,
+    open && review.open && renderReviewBox(p));
+}
+
+// --- Submit review -----------------------------------------------------------------------------
+
+/** The Submit review box of the "Your review" card, as on the review pages. */
+const review: { open: boolean; text: string; event: ReviewEvent; sending: boolean; error?: string } = {
+  open: false,
+  text: '',
+  event: 'APPROVE',
+  sending: false,
+};
+
+/** Why Approve and Request changes are greyed out on the viewer's own pull request (GitHub refuses both). */
+const OWN_PR_NOTES: Partial<Record<ReviewEvent, string>> = {
+  APPROVE: "You can't approve your own pull request.",
+  REQUEST_CHANGES: "You can't request changes on your own pull request.",
+};
+
+function reviewProblem(p: ProgressVM): string | undefined {
+  if (p.ownPr && OWN_PR_NOTES[review.event]) {
+    return OWN_PR_NOTES[review.event];
+  }
+  if (review.event === 'REQUEST_CHANGES' && !p.pending && !review.text.trim()) {
+    return 'Write a summary or add a comment to request changes.';
+  }
+  if (review.event === 'COMMENT' && !p.pending && !review.text.trim()) {
+    return 'Add a comment or write a summary first.';
+  }
+  return undefined;
+}
+
+function renderReviewBox(p: ProgressVM): HTMLElement {
+  // On the viewer's own pull request only Comment is open.
+  if (p.ownPr && OWN_PR_NOTES[review.event]) {
+    review.event = 'COMMENT';
+  }
+  const send = () => {
+    if (review.sending || reviewProblem(p)) {
+      return;
+    }
+    review.sending = true;
+    review.error = undefined;
+    post({ type: 'submitReview', event: review.event, body: review.text.trim() });
+    render();
+  };
+  const close = () => { review.open = false; render(); };
+  const updateState = () => {
+    const problem = reviewProblem(p);
+    const hint = app.querySelector<HTMLElement>('.review-hint');
+    const sendButton = app.querySelector<HTMLButtonElement>('.review-send');
+    if (hint) {
+      hint.textContent = problem ?? 'Ctrl+Enter to submit';
+    }
+    if (sendButton) {
+      sendButton.disabled = review.sending || !!problem;
+    }
+  };
+  const area = h('textarea', {
+    class: 'review-summary',
+    rows: '3',
+    'aria-label': 'Review summary',
+    placeholder: 'Leave a summary (optional)',
+    disabled: review.sending,
+    data: { focusKey: 'review-summary' },
+    oninput: (e: Event) => { review.text = (e.target as HTMLTextAreaElement).value; updateState(); },
+    onkeydown: (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        send();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+      }
+    },
+  }, review.text);
+  const options: [ReviewEvent, string, string][] = [
+    ['COMMENT', 'Comment', 'Send feedback without approving.'],
+    ['APPROVE', 'Approve', 'Approve the pull request.'],
+    ['REQUEST_CHANGES', 'Request changes', 'Ask for changes before merging.'],
+  ];
+  const problem = reviewProblem(p);
+  return h('div', { class: 'review-box', role: 'group', 'aria-label': 'Finish your review' },
+    area,
+    h('div', { class: 'submit-options' }, ...options.map(([value, label, hint]) => {
+      const note = p.ownPr ? OWN_PR_NOTES[value] : undefined;
+      return h('label', { class: `option${review.event === value ? ' on' : ''}${note ? ' disabled' : ''}`, title: note },
+        h('input', {
+          type: 'radio', name: 'review-event', value, disabled: !!note || review.sending, checked: review.event === value,
+          onchange: () => { review.event = value; render(); },
+        }),
+        h('span', {}, h('b', { text: label }), h('span', { class: 'muted', text: note ?? hint })));
+    })),
+    review.error && h('div', { class: 'mb-error' }, toneIcon('danger'), h('span', { text: review.error })),
+    h('div', { class: 'review-actions' },
+      h('span', { class: 'muted review-hint', text: problem ?? 'Ctrl+Enter to submit' }),
+      h('span', { class: 'spacer' }),
+      button('Cancel', close, { class: 'ghost', disabled: review.sending }),
+      button(review.sending ? 'Submitting…' : 'Submit', send, { class: 'primary review-send', disabled: review.sending || !!problem })));
 }
 
 function fact(name: string, text: string, tone?: Tone): HTMLElement {
@@ -851,6 +961,18 @@ window.addEventListener('message', (event: MessageEvent<OverviewHostMessage>) =>
         }
       } else {
         box.error = msg.message ?? 'GitHub refused.';
+      }
+      render();
+      break;
+    case 'submitted':
+      review.sending = false;
+      if (msg.ok) {
+        toast(review.event === 'APPROVE' ? 'Approved.' : review.event === 'REQUEST_CHANGES' ? 'Changes requested.' : 'Review submitted.', 'success');
+        review.open = false;
+        review.text = '';
+        review.error = undefined;
+      } else {
+        review.error = msg.message ?? 'GitHub refused.';
       }
       render();
       break;

@@ -217,7 +217,12 @@ export class OverviewPage implements vscode.Disposable {
         await vscode.commands.executeCommand('nbreview.nextFile');
         return;
       case 'submitReview':
-        await vscode.commands.executeCommand('nbreview.submitReview');
+        try {
+          await vscode.commands.executeCommand<string>('nbreview.submitReview', { event: msg.event, body: msg.body });
+          this.post({ type: 'submitted', ok: true });
+        } catch (e) {
+          this.post({ type: 'submitted', ok: false, message: e instanceof Error ? e.message : String(e) });
+        }
         return;
       case 'merge':
         await this.act('merge', o => this.state.session!.gh.mergePullRequest(o.nodeId, msg));
@@ -352,6 +357,7 @@ export class OverviewPage implements vscode.Disposable {
       pending: this.state.pendingCount(),
       pendingReview: this.state.hasPendingReview(),
       unresolved: s.allThreads().filter(t => !t.isResolved && t.comments.some(c => !c.pending)).length,
+      ownPr: this.state.viewerIsAuthor(),
       nextFile: order.find(p => !this.state.isViewed(p)),
     };
     this.post({ type: 'progress', progress });

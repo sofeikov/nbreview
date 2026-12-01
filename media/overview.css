@@ -426,6 +426,31 @@ button.danger.armed { border-color: var(--danger); background: color-mix(in srgb
 .fact { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.95em; }
 .fact .codicon { width: 15px; height: 15px; }
 
+.review-box { display: flex; flex-direction: column; gap: 8px; animation: open 0.18s ease both; }
+.review-summary {
+  font: inherit;
+  width: 100%;
+  min-height: 60px;
+  padding: 6px 9px;
+  resize: vertical;
+  border-radius: 6px;
+  color: var(--vscode-input-foreground, var(--vscode-foreground));
+  background: var(--vscode-input-background, var(--bg));
+  border: 1px solid var(--vscode-input-border, var(--border));
+}
+.review-summary:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
+.submit-options { display: flex; flex-direction: column; gap: 2px; }
+.submit-options .option { display: flex; align-items: flex-start; gap: 8px; padding: 5px 6px; border-radius: 4px; cursor: pointer; }
+.submit-options .option:hover { background: var(--vscode-list-hoverBackground); }
+.submit-options .option.on { background: var(--vscode-list-inactiveSelectionBackground, var(--vscode-list-hoverBackground)); }
+.submit-options .option input { margin: 3px 0 0; accent-color: var(--accent); }
+.submit-options .option > span { display: flex; flex-direction: column; }
+.submit-options .option .muted { font-size: 0.92em; }
+.submit-options .option.disabled { opacity: 0.55; cursor: default; }
+.submit-options .option.disabled:hover { background: none; }
+.review-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.review-hint { font-size: 0.88em; flex: 1 1 100%; }
+
 .side-list { display: flex; flex-direction: column; gap: 0; }
 .side-sec { padding: 12px 2px; }
 .side-sec + .side-sec { border-top: 1px solid var(--soft-border); }

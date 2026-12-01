@@ -126,6 +126,8 @@ export type TimelineVM =
   | { kind: 'commits'; id: string; createdAt: string; commits: { oid: string; message: string; author: UserVM; createdAt: string; url: string }[] }
   | { kind: 'event'; id: string; icon: string; actor: UserVM; createdAt: string; text: string; tone?: 'merged' | 'danger' | 'success' };
 
+export type ReviewEvent = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES';
+
 /** The reviewer's own progress, from the extension's state rather than GitHub's page. */
 export interface ProgressVM {
   files: number;
@@ -133,6 +135,8 @@ export interface ProgressVM {
   pending: number;
   pendingReview: boolean;
   unresolved: number;
+  /** The viewer opened the pull request: GitHub doesn't let them approve it or request changes. */
+  ownPr: boolean;
   /** The next file not marked viewed, in the Review panel's order. */
   nextFile?: string;
 }
@@ -143,14 +147,16 @@ export type OverviewHostMessage =
   | { type: 'loading'; loading: boolean }
   | { type: 'error'; message: string }
   /** How a merge box action went; the new state follows as an `overview` message. */
-  | { type: 'done'; action: MergeAction; ok: boolean; message?: string };
+  | { type: 'done'; action: MergeAction; ok: boolean; message?: string }
+  /** How submitting the review went. */
+  | { type: 'submitted'; ok: boolean; message?: string };
 
 export type OverviewMessage =
   | { type: 'ready' }
   | { type: 'refresh' }
   | { type: 'openFile'; path: string; cellKey?: string }
   | { type: 'nextFile' }
-  | { type: 'submitReview' }
+  | { type: 'submitReview'; event: ReviewEvent; body: string }
   | { type: 'merge'; method: MergeMethod; expectedHeadOid: string; title?: string; body?: string }
   | { type: 'markReady' }
   | { type: 'updateBranch'; expectedHeadOid: string }
