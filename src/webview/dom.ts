@@ -68,3 +68,76 @@ export function timeAgo(iso?: string): string {
   return 'just now';
 }
 
+
+/** Where the text selection in `root` is: each end as the path of child indexes to its node, and the node's text. */
+export interface SavedSelection {
+  ends: { path: number[]; offset: number; text: string | null }[];
+}
+
+function pathTo(root: Node, node: Node): number[] | undefined {
+  const path: number[] = [];
+  for (let n: Node | null = node; n !== root; n = n.parentNode) {
+    if (!n?.parentNode) {
+      return undefined;
+    }
+    path.unshift(Array.prototype.indexOf.call(n.parentNode.childNodes, n));
+  }
+  return path;
+}
+
+/**
+ * The text the reader selected in `root`, kept so that `restoreSelection` can select it again after
+ * the page is drawn again: a page drawn from scratch loses the selection, and Copy then copies nothing.
+ * A selection in a text box is left to the caller.
+ */
+export function saveSelection(root: Node): SavedSelection | undefined {
+  const sel = window.getSelection();
+  if (document.activeElement?.matches('textarea, input') || !sel || sel.isCollapsed || !sel.anchorNode || !sel.focusNode) {
+    return undefined;
+  }
+  const ends = [[sel.anchorNode, sel.anchorOffset], [sel.focusNode, sel.focusOffset]] as const;
+  const saved: SavedSelection = { ends: [] };
+  for (const [node, offset] of ends) {
+    const path = pathTo(root, node);
+    if (!path) {
+      return undefined;
+    }
+    saved.ends.push({ path, offset, text: node.textContent });
+  }
+  return saved;
+}
+
+/** Selects the saved text again, if the page drawn again has the same nodes with the same text there. */
+export function restoreSelection(root: Node, saved: SavedSelection | undefined): void {
+  if (!saved) {
+    return;
+  }
+  const nodes: Node[] = [];
+  for (const end of saved.ends) {
+    let node: Node | undefined = root;
+    for (const i of end.path) {
+      node = node?.childNodes[i];
+    }
+    if (!node || node.textContent !== end.text) {
+      return;
+    }
+    nodes.push(node);
+  }
+  window.getSelection()?.setBaseAndExtent(nodes[0], saved.ends[0].offset, nodes[1], saved.ends[1].offset);
+}
+
+/**
+ * Calls `onChange` when VS Code changes the colour theme, which it does through the body's classes.
+ * The page's own classes on the body (`nav-target`, `with-map`…) change too, and are left out.
+ */
+export function onThemeChange(onChange: () => void): void {
+  const theme = () => [...document.body.classList].filter(c => c.startsWith('vscode-')).sort().join(' ');
+  let last = theme();
+  new MutationObserver(() => {
+    const now = theme();
+    if (now !== last) {
+      last = now;
+      onChange();
+    }
+  }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+}

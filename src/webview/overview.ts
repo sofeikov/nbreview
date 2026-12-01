@@ -7,7 +7,7 @@ import type { ReactionVM } from './protocol.ts';
 import type { CheckVM, MergeAction, OverviewHostMessage, OverviewMessage, OverviewVM, OvCommentVM, OvThreadVM, ProgressVM, ReviewEvent, TimelineVM, UserVM } from './overviewProtocol.ts';
 import type { MergeMethod, Reviewer, StatusLine, Tone } from '../core/prStatus.ts';
 import { REACTIONS, REACTION_NAMES } from '../core/reactions.ts';
-import { button, h, icon, timeAgo, type Child } from './dom.ts';
+import { button, h, icon, onThemeChange, restoreSelection, saveSelection, timeAgo, type Child } from './dom.ts';
 import { drawDiagrams } from './mermaid.ts';
 
 declare function acquireVsCodeApi(): {
@@ -152,6 +152,8 @@ function render(): void {
     app.replaceChildren(error ? renderError(error) : renderSkeleton());
     return;
   }
+  // The page is drawn again on every poll: text the reader selected stays selected.
+  const selected = saveSelection(app);
   app.replaceChildren(h('div', { class: `ov${firstPaint ? ' enter' : ''}` },
     renderHeader(vm),
     renderSticky(vm),
@@ -169,6 +171,7 @@ function render(): void {
       el.setSelectionRange(caret[0], caret[1] ?? caret[0]);
     }
   }
+  restoreSelection(app, selected);
   if (!restoredScroll) {
     restoredScroll = true;
     window.scrollTo(0, ui.scrollY ?? 0);
@@ -914,12 +917,12 @@ window.addEventListener('keydown', e => {
   }
 });
 
-// VS Code changes the body's class when the colour theme changes; diagrams are drawn again to match.
-new MutationObserver(() => {
+// Diagrams are drawn again to match a new colour theme.
+onThemeChange(() => {
   if (vm) {
     render();
   }
-}).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+});
 
 window.addEventListener('message', (event: MessageEvent<OverviewHostMessage>) => {
   const msg = event.data;

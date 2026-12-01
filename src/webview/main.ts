@@ -7,7 +7,7 @@ import { identifierAt, type Identifier } from '../core/navigate.ts';
 import { REACTIONS, REACTION_NAMES, type ReactionContent } from '../core/reactions.ts';
 import { showsThread, type CommentFilter } from '../core/commentFilter.ts';
 import { diffPixels, pairImages, type ImagePair } from './imageDiff.ts';
-import { button, h, icon, sanitize, timeAgo, type Child } from './dom.ts';
+import { button, h, icon, onThemeChange, restoreSelection, sanitize, saveSelection, timeAgo, type Child } from './dom.ts';
 import { drawDiagrams } from './mermaid.ts';
 import { fromOutputFrame, initFrames, parkFrames, placeFrames, scriptReply } from './frames.ts';
 
@@ -121,6 +121,8 @@ function render(): void {
   const caret = active instanceof HTMLTextAreaElement ? active.selectionStart : undefined;
 
   shown = threads.filter(t => showsThread(panel.comments, { isResolved: t.resolved, comments: t.comments }));
+  // Before the frames are parked, which moves nodes of the page.
+  const selected = saveSelection(app);
   parkFrames();
   app.replaceChildren(renderToolbar(model), renderCells(model), h('div', { class: 'toast', id: 'toast' }));
   // Before the scroll position is restored: the diagrams drawn before go in at once, and the
@@ -143,6 +145,7 @@ function render(): void {
       }
     }
   }
+  restoreSelection(app, selected);
   markSpot();
 }
 
@@ -2210,8 +2213,8 @@ function toast(message: string): void {
 
 // --- Messages from the extension ---------------------------------------------------------------
 
-// VS Code changes the body's class when the colour theme changes; diagrams are drawn again to match.
-new MutationObserver(render).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+// Diagrams are drawn again to match a new colour theme.
+onThemeChange(render);
 
 initFrames(scripts => post({ type: 'outputScripts', scripts }));
 

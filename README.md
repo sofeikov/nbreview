@@ -182,6 +182,9 @@ The core does not use the VS Code API and is in `src/core/`:
 
 ## Changelog
 
+### 0.37.1
+- **Copy from the review page and the Overview works again.** Text you select stays selected when the page is drawn again, for example when new comments arrive or the Overview refreshes. Holding Ctrl (Cmd on macOS) and moving the mouse over code no longer clears the selection, so Ctrl+C and the context menu's **Copy** copy what you selected.
+
 ### 0.37.0
 - **Approve from the Overview.** The "Your review" card on the Overview always has **Submit review**. It opens a box with an optional summary and **Comment**, **Approve** (the default) or **Request changes**, and sends your pending comments with the review. You no longer have to open a file to approve a pull request. On your own pull request only **Comment** is available, as GitHub refuses the others.
 
