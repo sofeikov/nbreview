@@ -306,3 +306,14 @@ test('an HTML error page from GitHub gives a clear error, and a failed batch of 
     globalThis.fetch = realFetch;
   }
 });
+
+test('the title is changed with updatePullRequest', async () => {
+  const fake = fakeGraphql(() => ({ updatePullRequest: { pullRequest: { title: 'New' } } }));
+  try {
+    await new GitHub('t').setPullRequestTitle('PR_1', 'New');
+    assert.match(fake.calls[0].query, /updatePullRequest\(/);
+    assert.deepEqual(fake.calls[0].variables.input, { pullRequestId: 'PR_1', title: 'New' });
+  } finally {
+    fake.restore();
+  }
+});

@@ -28,6 +28,8 @@ export interface OverviewVM {
     deletions: number;
     changedFiles: number;
     commits: number;
+    /** The viewer may change the title. */
+    canEditTitle: boolean;
   };
   viewer: string;
   bodyHtml: string;
@@ -152,7 +154,9 @@ export type OverviewHostMessage =
   /** How a merge box action went; the new state follows as an `overview` message. */
   | { type: 'done'; action: MergeAction; ok: boolean; message?: string }
   /** How submitting the review went. */
-  | { type: 'submitted'; ok: boolean; message?: string };
+  | { type: 'submitted'; ok: boolean; message?: string }
+  /** How changing the title went; the new title follows as an `overview` message. */
+  | { type: 'titleSaved'; ok: boolean; message?: string };
 
 export type OverviewMessage =
   | { type: 'ready' }
@@ -164,6 +168,7 @@ export type OverviewMessage =
   | { type: 'submitReview'; event: ReviewEvent; body: string }
   | { type: 'merge'; method: MergeMethod; expectedHeadOid: string; title?: string; body?: string }
   | { type: 'markReady' }
+  | { type: 'setTitle'; title: string }
   | { type: 'updateBranch'; expectedHeadOid: string }
   | { type: 'deleteBranch' }
   /** Loads the pull request's files again, after new commits. */

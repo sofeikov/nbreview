@@ -43,6 +43,7 @@ export async function buildOverview(o: GhOverview, s: ReviewSession, now = new D
       deletions: o.deletions,
       changedFiles: o.changedFiles,
       commits: o.commits,
+      canEditTitle: o.canUpdate,
     },
     viewer: o.viewer,
     bodyHtml: o.body.trim() ? renderGitHubMarkdown(o.body, repoUrl) : '',

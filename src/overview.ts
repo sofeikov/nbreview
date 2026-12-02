@@ -234,6 +234,9 @@ export class OverviewPage implements vscode.Disposable {
         // It leaves the lists of pull requests to review.
         void vscode.commands.executeCommand('nbreview.refreshPrs');
         return;
+      case 'setTitle':
+        await this.setTitle(msg.title);
+        return;
       case 'markReady':
         await this.act('markReady', o => this.state.session!.gh.markReadyForReview(o.nodeId));
         return;
@@ -258,6 +261,31 @@ export class OverviewPage implements vscode.Disposable {
         await vscode.commands.executeCommand('nbreview.copyPrLink');
         return;
     }
+  }
+
+  /** Changes the pull request's title on GitHub, then shows it everywhere the extension does. */
+  private async setTitle(title: string): Promise<void> {
+    const s = this.state.session;
+    const o = this.data?.overview;
+    title = title.trim();
+    if (!s || !o || this.data?.key !== this.state.prKey()) {
+      this.post({ type: 'titleSaved', ok: false, message: 'The pull request changed; look again before trying.' });
+      return;
+    }
+    if (!title) {
+      this.post({ type: 'titleSaved', ok: false, message: 'A title can’t be empty.' });
+      return;
+    }
+    try {
+      await s.gh.setPullRequestTitle(o.nodeId, title);
+    } catch (e) {
+      const message = (e instanceof Error ? e.message : String(e)).replace(/^GitHub GraphQL: /, '');
+      this.post({ type: 'titleSaved', ok: false, message });
+      return;
+    }
+    this.post({ type: 'titleSaved', ok: true });
+    void vscode.commands.executeCommand('nbreview.refreshPrs');
+    await this.fetch(true);
   }
 
   /**
@@ -306,6 +334,8 @@ export class OverviewPage implements vscode.Disposable {
         if (this.state.prKey() !== key) {
           return;
         }
+        // The title can change here or on github.com; the Review panel and review pages show it too.
+        s.pr.title = overview.title;
         // A status-only answer keeps the conversation fetched before.
         const keep = !full && this.data?.key === key && this.data.full;
         this.data = keep

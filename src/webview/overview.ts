@@ -1,7 +1,8 @@
 // The pull request Overview page: whether it can be merged and what is in the way (reviews,
 // checks, conflicts), the reviewer's own progress, the description, and the whole conversation
 // with each review's threads, as on github.com's Conversation tab. Its merge box merges, marks a
-// draft ready, updates the branch and deletes it after the merge. The "Your review" card submits
+// draft ready, updates the branch and deletes it after the merge. The pencil next to the title
+// changes the title on GitHub. The "Your review" card submits
 // the review (comment, approve or request changes); comments are made from the review pages.
 import type { ReactionVM } from './protocol.ts';
 import type { CheckVM, MergeAction, OverviewHostMessage, OverviewMessage, OverviewVM, OvCommentVM, OvThreadVM, ProgressVM, ReviewEvent, TimelineVM, UserVM } from './overviewProtocol.ts';
@@ -216,7 +217,7 @@ function renderHeader(m: OverviewVM): HTMLElement {
       refreshButton(),
       button(icon('copy'), () => post({ type: 'copyLink', url: p.url }), { class: 'icon-btn', title: 'Copy the link to this pull request' }),
       button([icon('github'), 'Open on GitHub'], () => post({ type: 'openExternal', url: p.url }), { class: 'ghost', title: p.url })),
-    h('h1', { class: 'ov-title', id: 'ov-title' }, h('span', { text: p.title }), ' ', h('span', { class: 'num', text: `#${p.number}` })),
+    renderTitle(m),
     h('div', { class: 'ov-meta' },
       statePill(m),
       progress?.stack && stack.stepper(progress.stack),
@@ -230,6 +231,69 @@ function renderHeader(m: OverviewVM): HTMLElement {
       h('span', { class: 'del', text: `−${p.deletions.toLocaleString()}` }),
       diffBar(p.additions, p.deletions),
       h('span', { class: 'muted', text: `${plural(p.changedFiles, 'file')} changed` })));
+}
+
+/** The title being changed; undefined while it is only shown. */
+let titleEdit: { text: string; busy: boolean; error?: string } | undefined;
+
+function renderTitle(m: OverviewVM): HTMLElement {
+  const p = m.pr;
+  if (!titleEdit) {
+    return h('h1', { class: 'ov-title', id: 'ov-title' },
+      h('span', { text: p.title }), ' ', h('span', { class: 'num', text: `#${p.number}` }),
+      p.canEditTitle && button(icon('edit'), startTitleEdit, { class: 'icon-btn title-edit-btn', title: 'Edit the title' }));
+  }
+  const edit = titleEdit;
+  const save = () => {
+    const title = edit.text.trim();
+    if (edit.busy) {
+      return;
+    }
+    if (title === p.title) {
+      titleEdit = undefined;
+      render();
+      return;
+    }
+    edit.busy = true;
+    edit.error = undefined;
+    post({ type: 'setTitle', title });
+    render();
+  };
+  const cancel = () => { titleEdit = undefined; render(); };
+  return h('div', { class: 'title-form', id: 'ov-title' },
+    h('div', { class: 'title-row' },
+      h('input', {
+        type: 'text',
+        class: 'title-input',
+        'aria-label': 'Pull request title',
+        value: edit.text,
+        disabled: edit.busy,
+        data: { focusKey: 'pr-title' },
+        oninput: (e: Event) => { edit.text = (e.target as HTMLInputElement).value; },
+        onkeydown: (e: KeyboardEvent) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            save();
+          } else if (e.key === 'Escape') {
+            e.stopPropagation();
+            cancel();
+          }
+        },
+      }),
+      button(edit.busy ? [spinner(), 'Saving…'] : 'Save', save, { class: 'primary', disabled: edit.busy || !edit.text.trim() }),
+      button('Cancel', cancel, { class: 'ghost', disabled: edit.busy })),
+    edit.error && h('div', { class: 'mb-error', role: 'alert' }, toneIcon('danger'), h('span', { text: edit.error })));
+}
+
+function startTitleEdit(): void {
+  if (!vm) {
+    return;
+  }
+  titleEdit = { text: vm.pr.title, busy: false };
+  render();
+  const input = app.querySelector<HTMLInputElement>('[data-focus-key="pr-title"]');
+  input?.focus();
+  input?.select();
 }
 
 /** A slim bar with the title and the verdict, shown once the header has scrolled away. */
@@ -971,6 +1035,18 @@ window.addEventListener('message', (event: MessageEvent<OverviewHostMessage>) =>
         }
       } else {
         box.error = msg.message ?? 'GitHub refused.';
+      }
+      render();
+      break;
+    case 'titleSaved':
+      if (titleEdit) {
+        if (msg.ok) {
+          titleEdit = undefined;
+          toast('Title changed.', 'success');
+        } else {
+          titleEdit.busy = false;
+          titleEdit.error = msg.message ?? 'GitHub refused.';
+        }
       }
       render();
       break;

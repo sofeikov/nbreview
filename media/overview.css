@@ -140,6 +140,24 @@ button.more:hover { background: none; text-decoration: underline; }
 .fetched { font-size: 0.9em; }
 .ov-title { margin: 0 0 10px; font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; word-break: break-word; }
 .ov-title .num, .ov-sticky .num { color: var(--muted); font-weight: 300; }
+.ov-title .title-edit-btn { margin-left: 6px; vertical-align: middle; opacity: 0.6; }
+.ov-title:hover .title-edit-btn, .ov-title .title-edit-btn:focus-visible { opacity: 1; }
+.title-form { margin: 0 0 10px; }
+.title-row { display: flex; align-items: center; gap: 8px; }
+.title-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  padding: 6px 9px;
+  border-radius: 6px;
+  color: var(--vscode-input-foreground, var(--vscode-foreground));
+  background: var(--vscode-input-background, var(--bg));
+  border: 1px solid var(--vscode-input-border, var(--border));
+}
+.title-input:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
+.title-form .mb-error { margin-top: 8px; }
 .ov-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .meta-text { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--muted); }
 .meta-text .who { color: var(--vscode-foreground); font-weight: 600; }

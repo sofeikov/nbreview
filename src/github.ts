@@ -152,7 +152,7 @@ export interface GhOverview {
   /** The viewer may merge into the base repository, and push to (so delete) the head branch. */
   canMerge: boolean;
   canPushHead: boolean;
-  /** The viewer may edit the pull request, so mark it ready for review. */
+  /** The viewer may edit the pull request: change its title, mark it ready for review. */
   canUpdate: boolean;
   merge: MergeSettings;
   /** The last commit's message, for the default squash commit message. */
@@ -852,6 +852,12 @@ export class GitHub {
         ...(o.title !== undefined ? { commitHeadline: o.title } : {}),
         ...(o.body !== undefined ? { commitBody: o.body } : {}),
       },
+    });
+  }
+
+  async setPullRequestTitle(prNodeId: string, title: string): Promise<void> {
+    await this.graphql(`mutation($input:UpdatePullRequestInput!){updatePullRequest(input:$input){pullRequest{title}}}`, {
+      input: { pullRequestId: prNodeId, title },
     });
   }
 
