@@ -4,6 +4,7 @@ import type { CommentFilter } from '../core/commentFilter.ts';
 import type { Finding } from '../core/checks.ts';
 import type { PrCommit, RangeChoice } from '../core/range.ts';
 import type { FrameScript } from '../core/outputFrame.ts';
+import type { StackVM } from '../core/stack.ts';
 
 export type { Finding, PrCommit, RangeChoice };
 
@@ -166,6 +167,8 @@ export interface PanelState {
   back?: string;
   /** For a Quarto file: the experimental build with Quarto, which shows what the document computes. */
   quarto?: QuartoState;
+  /** The stack the pull request is a layer of, for the stepper in the toolbar. */
+  stack?: StackVM;
 }
 
 /**
@@ -241,6 +244,8 @@ export type HostMessage =
 
 export type WebviewMessage =
   | { type: 'ready' }
+  /** Go to another layer of the stack, at this page's file if that layer changes it. */
+  | { type: 'openStackPr'; number: number }
   /** `single` posts to GitHub straight away; `review` adds a pending comment to the review. */
   | { type: 'addComment'; anchor: Anchor; text: string; requestId: number; mode: 'review' | 'single' }
   | { type: 'reply'; threadId: string; text: string; requestId: number; mode: 'review' | 'single' }

@@ -6,6 +6,7 @@ import { ReviewState } from './state.ts';
 import { TextReview } from './textReview.ts';
 import { VisualReview } from './visualReview.ts';
 import { OverviewPage } from './overview.ts';
+import { landingPath } from './core/stack.ts';
 import { FilesTree, fileFilter, fileLayout, onDidChangeFileFilter, setFileFilter, initFileLayout, nodePath, nodePaths, nodeTarget, onDidChangeFileLayout, pendingInOrder, reviewOrder, setFileLayout, type Node } from './tree.ts';
 import { allFolders, nameMatches, viewedToggle } from './paths.ts';
 import { githubFileUrl } from './core/navigate.ts';
@@ -30,6 +31,8 @@ export function activate(context: vscode.ExtensionContext): void {
   text = new TextReview(state, context);
   visual = new VisualReview(state, text, context);
   overview = new OverviewPage(state, visual, context);
+  visual.openStackPr = (number, fromPath) => openStackPr(number, fromPath).catch(showError);
+  overview.openStackPr = number => openStackPr(number).catch(showError);
   context.subscriptions.push(initFileLayout(context.globalState), overview);
   treeView = vscode.window.createTreeView('nbreview.files', {
     treeDataProvider: new FilesTree(state, overview),
@@ -579,6 +582,28 @@ async function openPr(arg?: string, focus = true): Promise<void> {
     // or the reopen after a reload passes focus = false and leaves the tabs as they are.
     overview.open();
     await vscode.commands.executeCommand('nbreview.files.focus');
+  }
+}
+
+/**
+ * Opens another layer of the open pull request's stack. From a review page it shows the same
+ * file if that layer changes it, else the layer's first file not marked viewed, else its
+ * Overview; from the Overview it shows the layer's Overview.
+ */
+async function openStackPr(number: number, fromPath?: string): Promise<void> {
+  const s = state.session;
+  if (!s) {
+    return;
+  }
+  await openPr(`${s.pr.owner}/${s.pr.repo}#${number}`, !fromPath);
+  if (!fromPath || state.session?.pr.number !== number) {
+    return;
+  }
+  const path = landingPath(reviewOrder(state), p => state.isViewed(p), fromPath);
+  if (path) {
+    await vscode.commands.executeCommand('nbreview.openNotebook', path);
+  } else {
+    overview.open();
   }
 }
 

@@ -7,7 +7,7 @@ import type { ReviewState } from './state.ts';
 import type { VisualReview } from './visualReview.ts';
 import type { GhOverview } from './github.ts';
 import { mergeVerdict, summarizeChecks, summarizeReviews, type StatusLine } from './core/prStatus.ts';
-import { reviewOrder } from './tree.ts';
+import { currentStack, reviewOrder } from './tree.ts';
 import { showIfGitHubDown } from './notify.ts';
 import type { MergeAction, OverviewHostMessage, OverviewMessage, ProgressVM } from './webview/overviewProtocol.ts';
 
@@ -34,6 +34,8 @@ export class OverviewPage implements vscode.Disposable {
   private refetchTimer?: ReturnType<typeof setTimeout>;
   private staleTimer?: ReturnType<typeof setTimeout>;
   private readonly statusChanged = new vscode.EventEmitter<void>();
+  /** Opens another layer of the stack; set by the extension, which opens pull requests. */
+  openStackPr?: (number: number) => Promise<void>;
   readonly onDidChangeStatus = this.statusChanged.event;
   private readonly disposables: vscode.Disposable[] = [];
   // Rendering is in the lazily loaded view model, as for the review page.
@@ -216,6 +218,9 @@ export class OverviewPage implements vscode.Disposable {
       case 'nextFile':
         await vscode.commands.executeCommand('nbreview.nextFile');
         return;
+      case 'openStackPr':
+        await this.openStackPr?.(msg.number);
+        return;
       case 'submitReview':
         try {
           await vscode.commands.executeCommand<string>('nbreview.submitReview', { event: msg.event, body: msg.body });
@@ -359,6 +364,7 @@ export class OverviewPage implements vscode.Disposable {
       unresolved: s.allThreads().filter(t => !t.isResolved && t.comments.some(c => !c.pending)).length,
       ownPr: this.state.viewerIsAuthor(),
       nextFile: order.find(p => !this.state.isViewed(p)),
+      stack: currentStack(this.state),
     };
     this.post({ type: 'progress', progress });
   }
@@ -386,6 +392,7 @@ export class OverviewPage implements vscode.Disposable {
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="stylesheet" href="${uri('overview.css')}">
+<link rel="stylesheet" href="${uri('stack.css')}">
 </head>
 <body data-pr="${pr ? `${pr.owner}/${pr.repo}#${pr.number}` : ''}" data-mermaid="${uri('mermaid.js')}">
 <div id="app"></div>

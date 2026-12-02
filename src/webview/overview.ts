@@ -9,6 +9,7 @@ import type { MergeMethod, Reviewer, StatusLine, Tone } from '../core/prStatus.t
 import { REACTIONS, REACTION_NAMES } from '../core/reactions.ts';
 import { button, h, icon, onThemeChange, restoreSelection, saveSelection, timeAgo, type Child } from './dom.ts';
 import { drawDiagrams } from './mermaid.ts';
+import { stackControls } from './stack.ts';
 
 declare function acquireVsCodeApi(): {
   postMessage(msg: OverviewMessage): void;
@@ -40,6 +41,7 @@ let firstPaint = true;
 const CHECKS_SHOWN = 8;
 
 const app = document.getElementById('app')!;
+const stack = stackControls(number => post({ type: 'openStackPr', number }), () => render());
 
 function post(msg: OverviewMessage): void {
   vscode.postMessage(msg);
@@ -159,7 +161,7 @@ function render(): void {
     renderSticky(vm),
     h('div', { class: 'ov-grid' },
       h('main', { class: 'ov-main' }, renderVerdict(vm), renderDescription(vm), renderConversation(vm)),
-      h('aside', { class: 'ov-side' }, renderProgress(), renderSidebar(vm))),
+      h('aside', { class: 'ov-side' }, progress?.stack && stack.card(progress.stack), renderProgress(), renderSidebar(vm))),
     h('div', { class: 'toast', id: 'toast' })));
   firstPaint = false;
   watchHeader();
@@ -217,6 +219,7 @@ function renderHeader(m: OverviewVM): HTMLElement {
     h('h1', { class: 'ov-title', id: 'ov-title' }, h('span', { text: p.title }), ' ', h('span', { class: 'num', text: `#${p.number}` })),
     h('div', { class: 'ov-meta' },
       statePill(m),
+      progress?.stack && stack.stepper(progress.stack),
       h('span', { class: 'meta-text' },
         ...(p.state === 'MERGED' && p.mergedBy ? [who({ login: p.mergedBy })] : [avatar(p.author, 'xs'), who(p.author)]),
         p.state === 'MERGED' ? ' merged ' : ' wants to merge ',
@@ -910,6 +913,10 @@ window.addEventListener('keydown', e => {
   if (e.key === 'Escape' && box.menu) {
     box.menu = false;
     render();
+    return;
+  }
+  const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+  if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && stack.key(e, progress?.stack)) {
     return;
   }
   if (e.key === 'r' && !e.metaKey && !e.ctrlKey && !e.altKey && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) {

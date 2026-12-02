@@ -14,6 +14,7 @@ import type { GhOverview } from '../src/github.ts';
 import { buildOverview } from '../src/overviewModel.ts';
 import { diffCells } from '../src/core/cellDiff.ts';
 import { checkFile, checkNotebook } from '../src/core/checks.ts';
+import { stackVM, type Stack, type StackPr } from '../src/core/stack.ts';
 
 const path = 'nbs/02_xg_model.ipynb';
 const patch = readFileSync('docs/demo/xg_model.patch', 'utf8');
@@ -307,7 +308,30 @@ const pendingList = buildPendingList([
 
 mkdirSync('out/demo', { recursive: true });
 cpSync('dist', 'out/demo/dist', { recursive: true });
+// A stack of four pull requests with #42 third, and one of 30 for how a large stack folds.
+const layer = (number: number, title: string, state: StackPr['state'], more: Partial<StackPr> = {}): StackPr =>
+  ({ number, title, state, headRef: `layer-${number}`, baseRef: '', ...more });
+const demoStack: Stack = {
+  number: 35,
+  base: 'main',
+  prs: [
+    layer(40, 'Read the body part from the event feed', 'merged', { files: 3 }),
+    layer(41, 'Split the shots by body part', 'open', { files: 2, review: 'APPROVED' }),
+    layer(42, 'Add a body-part term to the xG model', 'open'),
+    layer(43, 'Calibrate the xG model per body part', 'open', { files: 5, viewed: 0, paths: [path] }),
+  ],
+};
+const bigStack: Stack = {
+  number: 36,
+  base: 'main',
+  prs: Array.from({ length: 30 }, (_, i) => layer(20 + i, `Step ${i + 1} of the feature-store migration`, i < 8 ? 'merged' : 'open', {
+    files: 2 + (i % 5), ...(i === 9 || i === 10 ? { review: 'APPROVED' } : {}), ...(i === 21 ? { review: 'CHANGES_REQUESTED' } : {}), ...(i > 26 ? { state: 'draft' } : {}),
+  })),
+};
+const demoProgress = { files: 4, viewed: 2, pending: 1 };
 writeFileSync('out/demo/data.js', [
+  `window.__STACK__ = ${JSON.stringify(stackVM(demoStack, 42, demoProgress, path))};`,
+  `window.__BIG_STACK__ = ${JSON.stringify(stackVM({ ...bigStack, prs: bigStack.prs.map(p => (p.number === 37 ? { ...p, title: 'Add a body-part term to the xG model' } : p)) }, 37, demoProgress, path))};`,
   `window.__MODEL__ = ${JSON.stringify(model)};`,
   `window.__THREADS__ = ${JSON.stringify(threads)};`,
   `window.__PENDING__ = ${JSON.stringify(pendingList)};`,
@@ -333,6 +357,7 @@ writeFileSync('out/demo/index.html', `<!DOCTYPE html>
 <title>Notebook Review demo</title>
 <link rel="stylesheet" href="dist/katex/katex.min.css">
 <link rel="stylesheet" href="dist/webview.css">
+<link rel="stylesheet" href="dist/stack.css">
 <style>
 ${THEME}
 </style>
@@ -398,6 +423,10 @@ if (scene.startsWith('range')) {
     : { choice: { kind: 'commits', first, last: first }, label: 'Commit ' + first.slice(0, 7), auto: false, readOnly: true, review: { label: 'your review on 2 Nov (8d02be8)', sha: window.__REVIEW_SHA__ }, commits: 4, head: window.__COMMITS__[3].sha };
 }
 panelState.pendingList = window.__PENDING__;
+// #stack and #stack-big show the stack stepper.
+if (scene === 'stack' || scene === 'stack-big') {
+  panelState.stack = scene === 'stack' ? window.__STACK__ : window.__BIG_STACK__;
+}
 if (scene === 'submit-own') {
   panelState.ownPr = true;
 }
@@ -665,7 +694,7 @@ const LIGHT_THEME = [
   '--vscode-button-background: #005fb8', '--vscode-button-hoverBackground: #0258a8',
 ].join('; ');
 const overviewVM = await buildOverview(overview, session);
-writeFileSync('out/demo/overview-data.js', `window.__OVERVIEW__ = ${JSON.stringify(overviewVM)};\n`);
+writeFileSync('out/demo/overview-data.js', `window.__OVERVIEW__ = ${JSON.stringify(overviewVM)};\nwindow.__STACK__ = ${JSON.stringify(stackVM(demoStack, 42, demoProgress))};\nwindow.__BIG_STACK__ = ${JSON.stringify(stackVM(bigStack, 37, demoProgress))};\n`);
 writeFileSync('out/demo/overview.html', `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -673,6 +702,7 @@ writeFileSync('out/demo/overview.html', `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Notebook Review overview demo</title>
 <link rel="stylesheet" href="dist/overview.css">
+<link rel="stylesheet" href="dist/stack.css">
 <style>
 ${THEME}
 </style>
@@ -698,7 +728,9 @@ if (location.search.includes('light')) {
 <script src="dist/overview.js"></script>
 <script>
 deliver({ type: 'overview', overview: window.__OVERVIEW__ });
-deliver({ type: 'progress', progress: { files: 4, viewed: 2, pending: 1, pendingReview: true, unresolved: 2, ownPr: false, nextFile: 'src/xg/train.py' } });
+// #stack and #stack-big show the pull request as a layer of a stack.
+const stack = location.hash === '#stack' ? window.__STACK__ : location.hash === '#stack-big' ? window.__BIG_STACK__ : undefined;
+deliver({ type: 'progress', progress: { files: 4, viewed: 2, pending: 1, pendingReview: true, unresolved: 2, ownPr: false, nextFile: 'src/xg/train.py', ...(stack ? { stack } : {}) } });
 deliver({ type: 'loading', loading: false });
 </script>
 </body>

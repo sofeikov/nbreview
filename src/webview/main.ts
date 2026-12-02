@@ -9,6 +9,7 @@ import { showsThread, type CommentFilter } from '../core/commentFilter.ts';
 import { diffPixels, pairImages, type ImagePair } from './imageDiff.ts';
 import { button, h, icon, onThemeChange, restoreSelection, sanitize, saveSelection, timeAgo, type Child } from './dom.ts';
 import { drawDiagrams } from './mermaid.ts';
+import { stackControls } from './stack.ts';
 import { fromOutputFrame, initFrames, parkFrames, placeFrames, scriptReply } from './frames.ts';
 
 declare function acquireVsCodeApi(): {
@@ -47,6 +48,11 @@ let threads: ThreadVM[] = [];
 /** The threads on the page: those the Comments filter lets through. */
 let shown: ThreadVM[] = [];
 let panel: PanelState = { viewed: false, pending: 0, pendingList: [], pendingReview: false, comments: 'all' };
+// Another layer opens at this page's file when it changes it (the extension decides).
+const stack = stackControls(number => post({ type: 'openStackPr', number }), () => render(), () => [
+  h('kbd', { text: '[' }), h('kbd', { text: ']' }), h('span', { text: 'previous and next in the stack' }),
+  button('Open the Overview', () => post({ type: 'openOverview' }), { class: 'link' }),
+]);
 /** The Comments filter's menu is open. */
 let filterOpen = false;
 /** The list of check findings is open. */
@@ -177,6 +183,7 @@ function renderToolbar(m: ViewModel): HTMLElement {
       h('span', { class: 'dir', text: slash >= 0 ? m.path.slice(0, slash + 1) : '' }),
       h('span', { class: 'file', text: m.path.slice(slash + 1) }),
       button(`#${m.pr.number}`, () => post({ type: 'openOverview' }), { class: 'pr', title: `${m.pr.title}: show the overview (status, description and conversation)` }),
+      panel.stack && stack.stepper(panel.stack),
       button(icon('copy'), () => post({ type: 'copyLink', url: m.pr.url }), { class: 'icon-btn', title: 'Copy the link to this pull request' }),
       ...chips,
       h('span', { class: 'summary', text: (m.kind === 'file' ? fileSummary(m) : describe.join(' · ') || 'no cell changes') + (m.range ? ` ${m.range.describe}` : '') }),
@@ -2174,6 +2181,9 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (target.closest('textarea, input') || e.ctrlKey || e.metaKey || e.altKey) {
+    return;
+  }
+  if (stack.key(e, panel.stack)) {
     return;
   }
   if (e.key === 'n' || e.key === 'j') {

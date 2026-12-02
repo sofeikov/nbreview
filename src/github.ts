@@ -3,12 +3,18 @@
 import type { Side } from './core/anchor.ts';
 import { REACTIONS, type ReactionContent } from './core/reactions.ts';
 import type { PrCommit } from './core/range.ts';
+import { chainFromPulls, type PullSummary, type Stack, type StackPr } from './core/stack.ts';
 import {
   checkRunState, latestChecks, mergeReviewers, sortChecks, statusContextState,
   type Check, type MergeMethod, type MergeSettings, type MergeStateStatus, type ReviewDecision, type Reviewer, type ReviewState,
 } from './core/prStatus.ts';
 
 export type { ReactionContent };
+
+/** The REST API version that has the Stacks API. */
+const STACKS_API_VERSION = '2026-03-10';
+/** The most layers of a stack that the details query asks about. */
+const STACK_DETAILS = 40;
 
 /** Files marked viewed per request. */
 const VIEWED_BATCH = 50;
@@ -417,6 +423,90 @@ export class GitHub {
       headSha: pr.head.sha,
       commits: pr.commits ?? 0,
     };
+  }
+
+  /**
+   * The stack the pull request is a layer of, or undefined when it isn't in one. GitHub's Stacks
+   * API is asked first; where it has no stack (or no API), the chain of open pull requests by
+   * their branches stands in. The layers' titles, the viewer's reviews and viewed files come
+   * from one GraphQL query; without it the stack is still shown, with less detail.
+   */
+  async getStack(pr: PrInfo): Promise<Stack | undefined> {
+    const stack = (await this.stackFromApi(pr).catch(() => undefined)) ?? (await this.stackFromBranches(pr).catch(() => undefined));
+    if (!stack) {
+      return undefined;
+    }
+    await this.addStackDetails(pr.owner, pr.repo, stack, pr.number).catch(() => undefined);
+    return stack;
+  }
+
+  private async stackFromApi(pr: PrInfo): Promise<Stack | undefined> {
+    const headers = { 'X-GitHub-Api-Version': STACKS_API_VERSION };
+    const listed = await this.request(`/repos/${pr.owner}/${pr.repo}/stacks?pull_request=${pr.number}`, { headers });
+    if (!listed.ok) {
+      return undefined;
+    }
+    const found = ((await listed.json()) as any[])[0];
+    if (!found) {
+      return undefined;
+    }
+    // The list has short entries without titles; the stack itself has them.
+    const res = await this.request(`/repos/${pr.owner}/${pr.repo}/stacks/${found.number}`, { headers });
+    const full = res.ok ? ((await res.json()) as any) : found;
+    const prs: StackPr[] = (full.pull_requests ?? []).map((p: any) => ({
+      number: p.number,
+      title: p.title ?? `#${p.number}`,
+      state: p.merged_at ? 'merged' : p.state === 'closed' ? 'closed' : p.draft ? 'draft' : 'open',
+      headRef: p.head?.ref ?? '',
+      baseRef: p.base?.ref ?? '',
+    }));
+    if (prs.length < 2) {
+      return undefined;
+    }
+    return { number: full.number, base: full.base?.ref ?? prs[0].baseRef, prs };
+  }
+
+  private async stackFromBranches(pr: PrInfo): Promise<Stack | undefined> {
+    const pulls: PullSummary[] = [];
+    // Three pages cover the open pull requests of all but the busiest repositories.
+    for (let page = 1; page <= 3; page++) {
+      const batch = await this.json<any[]>(`/repos/${pr.owner}/${pr.repo}/pulls?state=open&per_page=100&page=${page}`);
+      pulls.push(...batch.map(p => ({ number: p.number, title: p.title, draft: !!p.draft, headRef: p.head.ref, baseRef: p.base.ref })));
+      if (batch.length < 100) {
+        break;
+      }
+    }
+    return chainFromPulls(pulls, pr.number);
+  }
+
+  private async addStackDetails(owner: string, repo: string, stack: Stack, current: number): Promise<void> {
+    // In a very large stack only the layers nearest the current one get details.
+    const at = Math.max(0, stack.prs.findIndex(p => p.number === current));
+    const from = Math.max(0, Math.min(at - STACK_DETAILS / 2, stack.prs.length - STACK_DETAILS));
+    const near = stack.prs.slice(from, from + STACK_DETAILS);
+    const fields = near.map(p => `p${p.number}: pullRequest(number: ${p.number}) {
+      title state isDraft changedFiles
+      files(first: 100) { nodes { path viewerViewedState } }
+      latestReviews(first: 50) { nodes { author { login } state } }
+    }`).join('\n');
+    const data = await this.graphql<any>(`query($owner: String!, $repo: String!) { viewer { login } repository(owner: $owner, name: $repo) { ${fields} } }`, { owner, repo });
+    const viewer = data.viewer?.login;
+    for (const p of stack.prs) {
+      const d = data.repository?.[`p${p.number}`];
+      if (!d) {
+        continue;
+      }
+      p.title = d.title;
+      p.state = d.state === 'MERGED' ? 'merged' : d.state === 'CLOSED' ? 'closed' : d.isDraft ? 'draft' : 'open';
+      p.files = d.changedFiles;
+      const files: { path: string; viewerViewedState: string }[] = d.files?.nodes ?? [];
+      p.viewed = files.filter(f => f.viewerViewedState === 'VIEWED').length;
+      p.paths = files.map(f => f.path);
+      const mine = (d.latestReviews?.nodes ?? []).find((r: any) => r.author?.login === viewer)?.state;
+      if (mine === 'APPROVED' || mine === 'CHANGES_REQUESTED' || mine === 'COMMENTED') {
+        p.review = mine;
+      }
+    }
   }
 
   /** The merge base of two commits, or undefined when GitHub can't compare them. */

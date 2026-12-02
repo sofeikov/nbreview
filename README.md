@@ -26,6 +26,7 @@ Notebook Review fixes this inside the editor you already use. It reads the pull 
 
 - **Pull requests to review, at a glance.** The sidebar lists the pull requests waiting for your review, the open pull requests that change notebooks, your own, and the one for the branch you're on, each with the number of notebooks it changes. Click one to start reviewing. No links to copy.
 - **Where the pull request stands.** Click the pull request at the top of the Review panel for its **Overview**: whether it is ready to merge and, if not, what is in the way (a review still needed, changes requested, failing checks, conflicts, an out-of-date branch). The checks are listed with their status, *Required* tag, run time and a link to their logs; the reviewers with what each said. Below that are the description (task lists, `#123` links, @mentions and Mermaid diagrams as on github.com) and the whole conversation: comments, reviews with the lines of the cell or file each thread is on, pushes and other events. **Show in notebook** opens a thread's cell in the review page, and a card on the side shows your own progress (files viewed, pending comments, unresolved threads) with **Continue reviewing** and **Submit review**, which comments, approves or requests changes from the Overview. The panel's row shows the verdict too, and the page keeps itself up to date while checks run.
+- **Move through a stack of pull requests.** When the pull request is one layer of a stack (each pull request targets the branch of the one below it), the review page and the Overview show `‹ #41 | 3 of 4 | #43 ›` next to the pull request number. The arrows, or `[` and `]`, open the layer below or above, and skip layers that are merged. From a review page you land on the same file when the next layer also changes it, otherwise on its first file you haven't viewed. Click **3 of 4** for the stack map: every layer with what you did on it (approved, files viewed, not started) and which layers also change the file you are on. The Overview also shows the map in its sidebar. In a large stack the map shows the layers next to yours and folds the rest and the merged layers into rows that you click to open. Stacks come from GitHub's stacked pull requests, or, where a repository doesn't use them, from the chain of open pull requests by their branches.
 - **Merge from VS Code.** When the pull request is ready, merge it from the Overview: create a merge commit, squash and merge, or rebase and merge, whichever the repository allows, with the commit title and description GitHub would write, ready to edit. Nothing is merged until you confirm, and GitHub refuses the merge if commits were pushed after the page last looked, so you never merge code you haven't seen. A draft gets **Ready for review**, a branch that is behind gets **Update branch**, and a merged branch can be deleted.
 - **Rendered notebook diff.** Markdown is rendered with LaTeX maths, with the changed words marked inside each paragraph, heading, list item and table cell, and added or removed paragraphs shown as a whole. Code is syntax-highlighted with the changed lines marked, and changed outputs (plots, pandas tables, text, errors) are shown before and after. Unchanged cells and unchanged lines fold away, so you only read what changed.
 - **See where the changes are.** A change map down the right edge of the review page marks removed and added lines and words, changed outputs and comment threads, like the marks in VS Code's scrollbar; click one to go there. A one-line change in a long README or a long notebook is easy to find, and a changed code block in Markdown has its changed lines marked, not the whole block.
@@ -118,6 +119,7 @@ Sign-in uses the GitHub CLI (`gh auth login`) when it is installed, otherwise VS
 | `Ctrl+Enter` | Add the comment to your review, or submit the review |
 | `Esc` | Cancel the comment |
 | `Alt+Left` | Back to where you went to a definition from |
+| `[` / `]` | Previous / next pull request in the stack (also on the Overview) |
 
 ## Settings
 
@@ -166,6 +168,7 @@ The core does not use the VS Code API and is in `src/core/`:
 - `checks.ts`: the checks on what a pull request adds (keys, local paths, run order, stale, error and large outputs).
 - `navigate.ts`: finds the clicked name and line of the review page in your checkout, for go to definition.
 - `pyImports.ts`: where an imported Python name comes from, and the files its module can be, for go to definition without a clone.
+- `stack.ts`: stacked pull requests: the chain by branches, the layers the stepper goes to, the rows of the stack map and the file to open in the next layer.
 - `range.ts`: what the review page compares (all changes, since your review, or some commits) and the commit picker's selection.
 
 ## Limits
@@ -181,6 +184,9 @@ The core does not use the VS Code API and is in `src/core/`:
 - The checks find keys by their known prefixes and by names such as `password` or `api_key` with a random-looking value. They can miss a key with no known prefix in a variable with another name, and they can report a value that is not a key. In a file that is not a notebook, a key copied from an unchanged line is reported as new. A file that GitHub gives no patch for (a very large diff) is not checked, and neither are `application/json` outputs.
 
 ## Changelog
+
+### 0.38.0
+- **Move through a stack of pull requests.** On a pull request that is one layer of a stack, the review page and the Overview show the layer below and above with a stack map of every layer. `[` and `]` step through the stack, and the review page stays on the same file when the next layer also changes it. A large stack folds around the layer you are on. See [Features](#features).
 
 ### 0.37.1
 - **Copy from the review page and the Overview works again.** Text you select stays selected when the page is drawn again, for example when new comments arrive or the Overview refreshes. Holding Ctrl (Cmd on macOS) and moving the mouse over code no longer clears the selection, so Ctrl+C and the context menu's **Copy** copy what you selected.

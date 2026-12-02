@@ -1,6 +1,7 @@
 // Messages and data shared by the extension host and the pull request Overview page.
 import type { ReactionVM } from './protocol.ts';
 import type { ChecksSummary, CheckState, MergeMethod, Reviewer, StatusLine } from '../core/prStatus.ts';
+import type { StackVM } from '../core/stack.ts';
 
 export interface UserVM {
   login: string;
@@ -139,6 +140,8 @@ export interface ProgressVM {
   ownPr: boolean;
   /** The next file not marked viewed, in the Review panel's order. */
   nextFile?: string;
+  /** The stack the pull request is a layer of. */
+  stack?: StackVM;
 }
 
 export type OverviewHostMessage =
@@ -156,6 +159,8 @@ export type OverviewMessage =
   | { type: 'refresh' }
   | { type: 'openFile'; path: string; cellKey?: string }
   | { type: 'nextFile' }
+  /** Go to another layer of the stack, on its Overview. */
+  | { type: 'openStackPr'; number: number }
   | { type: 'submitReview'; event: ReviewEvent; body: string }
   | { type: 'merge'; method: MergeMethod; expectedHeadOid: string; title?: string; body?: string }
   | { type: 'markReady' }

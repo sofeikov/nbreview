@@ -15,7 +15,7 @@ import { resolveRange, type RangeChoice, type ResolvedRange } from './core/range
 import { Navigator, type LocalRepo } from './navigation.ts';
 import { pageTitle, pathFromPageTitle } from './paths.ts';
 import { showIfGitHubDown } from './notify.ts';
-import { pendingInOrder } from './tree.ts';
+import { currentStack, pendingInOrder } from './tree.ts';
 
 export class VisualReview implements vscode.Disposable {
   private readonly panels = new Map<string, vscode.WebviewPanel>();
@@ -48,6 +48,8 @@ export class VisualReview implements vscode.Disposable {
    */
   private back: { pr: string; path: string; spot: PageSpot }[] = [];
   private syncCount = 0;
+  /** Opens another layer of the stack from a page's file; set by the extension, which opens pull requests. */
+  openStackPr?: (number: number, fromPath: string) => Promise<void>;
 
   constructor(
     private readonly state: ReviewState,
@@ -377,6 +379,9 @@ export class VisualReview implements vscode.Disposable {
         return;
       case 'openOverview':
         await vscode.commands.executeCommand('nbreview.openOverview');
+        return;
+      case 'openStackPr':
+        await this.openStackPr?.(msg.number, nbPath);
         return;
       case 'goToPendingComment': {
         const comment = this.state.pendingComments().find(c => c.id === msg.id);
@@ -760,6 +765,7 @@ export class VisualReview implements vscode.Disposable {
 
   private stateMessage(nbPath: string, range: RangeState | undefined, local: LocalRepo | undefined, vm: typeof import('./viewModel.ts'), quarto?: QuartoState): HostMessage {
     const last = this.backStack().at(-1);
+    const stack = currentStack(this.state, nbPath);
     return {
       type: 'state',
       state: {
@@ -773,6 +779,7 @@ export class VisualReview implements vscode.Disposable {
         ...(local ? { local: { branch: local.branch, atHead: local.atHead } } : {}),
         ...(last ? { back: last.path === nbPath ? 'Back' : `Back to ${last.path.split('/').pop()}` } : {}),
         ...(quarto ? { quarto } : {}),
+        ...(stack ? { stack } : {}),
       },
     };
   }
@@ -801,6 +808,7 @@ export class VisualReview implements vscode.Disposable {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="stylesheet" href="${uri('katex', 'katex.min.css')}">
 <link rel="stylesheet" href="${uri('webview.css')}">
+<link rel="stylesheet" href="${uri('stack.css')}">
 </head>
 <body data-path="${escapeAttr(nbPath)}" data-mermaid="${uri('mermaid.js')}">
 <div id="app"><div class="loading">Loading…</div></div>

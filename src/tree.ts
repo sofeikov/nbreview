@@ -9,6 +9,7 @@ import type { Tone } from './core/prStatus.ts';
 import type { PendingComment } from './core/pending.ts';
 import type { OverviewPage } from './overview.ts';
 import { findingPlace, type Finding } from './core/checks.ts';
+import { stackVM, type StackVM } from './core/stack.ts';
 import { basename, buildFolderTree, nameMatches, dirname, shortPath, treeOrder, type FolderNode } from './paths.ts';
 
 export type Node =
@@ -252,6 +253,17 @@ function notebookNodes(state: ReviewState): Node[] {
 }
 
 /** Every changed file in the order the panel shows them: notebooks first, then the others. */
+/** The stack of the open pull request as the pages show it, with the viewer's progress on this layer. */
+export function currentStack(state: ReviewState, path?: string): StackVM | undefined {
+  const s = state.session;
+  if (!s?.stack) {
+    return undefined;
+  }
+  const order = reviewOrder(state);
+  const progress = { files: order.length, viewed: order.filter(p => state.isViewed(p)).length, pending: state.pendingCount() };
+  return stackVM(s.stack, s.pr.number, progress, path);
+}
+
 export function reviewOrder(state: ReviewState): string[] {
   const s = state.session;
   if (!s) {

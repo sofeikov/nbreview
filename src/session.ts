@@ -9,6 +9,7 @@ import { locateFileThread } from './core/fileComments.ts';
 import { diffCells, notebookChanges, type NotebookChanges } from './core/cellDiff.ts';
 import { checkFile, checkNotebook, patchLines, type Finding } from './core/checks.ts';
 import type { PrCommit } from './core/range.ts';
+import type { Stack } from './core/stack.ts';
 
 export type { NotebookChanges };
 
@@ -75,6 +76,8 @@ export class ReviewSession {
   viewedDismissed = new Set<string>();
   /** The viewer's last submitted review, if they have reviewed this pull request before. */
   lastReview?: LastReview;
+  /** The stack this pull request is a layer of, if any. */
+  stack?: Stack;
   /**
    * Paths changed since that review. Undefined when there is no review, or when GitHub can't
    * compare the two commits (see sinceReviewProblem).
@@ -112,7 +115,12 @@ export class ReviewSession {
     session.lastReview = lastReview;
     session.viewerIsAuthor = found.viewerIsAuthor;
     progress?.(`Loading ${files.filter(isNotebook).length} notebooks…`);
-    await Promise.all([session.loadFiles(), session.loadChangesSinceReview()]);
+    await Promise.all([
+      session.loadFiles(),
+      session.loadChangesSinceReview(),
+      // A stack that can't be read leaves the pull request without the stack controls.
+      gh.getStack(pr).then(s => (session.stack = s), () => undefined),
+    ]);
     await session.placeThreads(found.threads, found.pendingReviewId);
     return session;
   }
