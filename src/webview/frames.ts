@@ -113,7 +113,8 @@ export function parkFrames(): void {
 
 /** The height an output asks for at its start, which its place has until the frame says its own. */
 function heightHint(html: string): number | undefined {
-  const m = /height:\s*(\d+)px/.exec(html.slice(0, 400));
+  // Past the scripts loaded by URL at its start, which an output may be given (see PageScripts).
+  const m = /height:\s*(\d+)px/.exec(html.replace(/^(?:\s*<script\b[^>]*>\s*<\/script\s*>)+/i, '').slice(0, 400));
   return m ? Math.min(Math.max(Number(m[1]), 40), 6000) : undefined;
 }
 

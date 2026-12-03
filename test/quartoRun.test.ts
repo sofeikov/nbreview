@@ -253,3 +253,35 @@ test('a document has executable code when it has a language cell or an inline ex
   assert.equal(hasExecutableCode('There were `{python} n` shots.\n'), true);
   assert.equal(hasExecutableCode(fx('quarto-run.head.qmd')), true);
 });
+
+test('a figure that uses the library an earlier output loaded gets that script in its frame', () => {
+  const lib = 'https://cdn.plot.ly/plotly-3.0.1.min.js';
+  // As Plotly writes a figure with `include_plotlyjs=False`: no script of its own to load.
+  const bare = (id: string) => `<div><div id="${id}" class="plotly-graph-div" style="height:300px; width:100%;"></div>`
+    + `<script>if (document.getElementById("${id}")) { Plotly.newPlot("${id}", [], {}) }</script></div>`;
+  const src = lines('```{python}\nshow(a)\n```\n\nText.\n\n```{python}\nshow(b)\nshow(c)\n```');
+  const run: QuartoRun = { exprs: [], cells: [
+    { code: 'show(a)', outputs: [{ kind: 'html', html: PLOTLY('fa', [1]), text: '' }] },
+    { code: 'show(b)\nshow(c)', outputs: [{ kind: 'html', html: bare('fb'), text: '' }, { kind: 'text', text: 'x' }, { kind: 'html', html: bare('fc'), text: '' }] },
+  ] };
+  const html = renderDocument(src, { quarto: true, context: { run } });
+  const frames = [...html.matchAll(/data-frame="([^"]*)"/g)].map(m => decodeURIComponent(m[1].replace(/&amp;/g, '&')));
+  assert.equal(frames.length, 3);
+  // Every frame loads plotly.js, the first one once, and before the figure is drawn.
+  assert.ok(frames.every(f => frameScripts(f).length === 1 && frameScripts(f)[0].url === lib && frameScripts(f)[0].integrity === 'sha256-abc='));
+  assert.equal(frames[0], PLOTLY('fa', [1]));
+  assert.ok(frames[1].indexOf(lib) < frames[1].indexOf('Plotly.newPlot'));
+  const doc = frameDocument(frames[2], new Map([[lib, 'window.Plotly = {};']]), 'n', 1);
+  assert.ok(doc.indexOf('window.Plotly = {};') < doc.indexOf('Plotly.newPlot("fc"'));
+});
+
+test('an output of scripts alone shows nothing, and the outputs after it get its scripts', () => {
+  const lib = 'https://cdn.plot.ly/plotly-3.0.1.min.js';
+  const setup = `<script type="text/javascript">window.PlotlyConfig = {MathJaxConfig: 'local'};</script>\n<script charset="utf-8" src="${lib}"></script>`;
+  const fig = '<div id="f" style="height:200px"></div><script>Plotly.newPlot("f", [], {})</script>';
+  const src = lines('```{python}\nfig.show()\n```');
+  const run: QuartoRun = { exprs: [], cells: [{ code: 'fig.show()', outputs: [{ kind: 'html', html: setup, text: '' }, { kind: 'html', html: fig, text: '' }] }] };
+  const frames = [...renderDocument(src, { quarto: true, context: { run } }).matchAll(/data-frame="([^"]*)"/g)].map(m => decodeURIComponent(m[1].replace(/&amp;/g, '&')));
+  assert.equal(frames.length, 1);
+  assert.deepEqual(frameScripts(frames[0]), [{ url: lib }]);
+});

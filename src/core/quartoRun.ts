@@ -8,7 +8,7 @@
 // in document order (`RunCursor`), so a piece Quarto read differently leaves a placeholder and
 // doesn't shift the values after it.
 import { fnv } from './notebook.ts';
-import { withoutRunIds } from './outputFrame.ts';
+import { PageScripts, withoutRunIds } from './outputFrame.ts';
 
 /** A cell option line: `#| key: value`, also `# | ` as code formatters write it, `%%|`, `//|` and `--|`. */
 export const OPTION_LINE = /^[ \t]*(?:#|%%|\/\/|--)[ \t]*\|[ \t]?(.*)$/;
@@ -150,6 +150,8 @@ export function parseQuartoRun(text: string): QuartoRun | undefined {
 export class RunCursor {
   private readonly exprs = new Map<string, RunExpr[]>();
   private readonly cells = new Map<string, RunCell[]>();
+  /** The scripts of the outputs handed out so far, for the interactive outputs after them. */
+  readonly scripts = new PageScripts();
 
   constructor(run: QuartoRun) {
     const add = <T>(map: Map<string, T[]>, key: string, value: T) => {

@@ -185,6 +185,9 @@ The core does not use the VS Code API and is in `src/core/`:
 
 ## Changelog
 
+### 0.39.1
+- **Quarto build: every interactive figure draws.** In a document with more than one Plotly figure, only the first figure showed. The others were empty white boxes, because they use the plotly.js that the first figure loads (`include_plotlyjs=False`). Each figure now gets the scripts that the outputs before it load. An output that is only scripts, such as the set-up output of Plotly's notebook renderer, no longer shows as an empty box.
+
 ### 0.39.0
 - **Edit the pull request's title.** On the Overview, click the pencil next to the title, change it and press **Save** (`Enter`) or **Cancel** (`Escape`). The new title goes to GitHub and shows in the Review panel and the Pull Requests panel. The pencil shows only when GitHub lets you edit the pull request.
 
