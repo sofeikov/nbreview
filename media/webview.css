@@ -288,6 +288,14 @@ body.vscode-light .hljs-params, body.vscode-light .hljs-attr, body.vscode-light 
 .rendered { display: grid; grid-template-columns: minmax(0, 1fr); }
 .rendered.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .rendered.two .md-col + .md-col { border-left: 1px solid var(--border); }
+/* Side by side, the columns are as tall as their text, so a block that grows realigns them, and
+   gaps keep the blocks that are in both versions level. A gap opposite blocks that only the other
+   version has is hatched, in the colour of those blocks. */
+.rendered.two.aligned > .md-col { align-self: start; }
+.md-gap { display: block; height: 0; border-radius: 3px; }
+.md-gap.fill-add, .md-gap.fill-del { --gap-mark: var(--add-mark); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--gap-mark) 22%, transparent) 0 1px, transparent 1px 8px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gap-mark) 30%, transparent); }
+.md-gap.fill-del { --gap-mark: var(--del-mark); }
+.md-gap.thin { background: none; box-shadow: none; }
 .md-col { padding: 6px 22px 10px 26px; min-width: 0; line-height: 1.6; }
 .md-col.added { background: color-mix(in srgb, var(--add-line) 35%, transparent); }
 .md-col.removed { background: color-mix(in srgb, var(--del-line) 35%, transparent); }

@@ -70,6 +70,11 @@ export interface CellVM {
   /** Rendered markdown (HTML with data-src="start-end" on blocks). */
   baseHtml?: string;
   headHtml?: string;
+  /**
+   * Blocks of baseHtml and headHtml that match, as the source lines (of `data-src`) they start on,
+   * in document order. Side by side, the page lines them up.
+   */
+  mdPairs?: [number, number][];
   baseOutputs: OutputVM[];
   headOutputs: OutputVM[];
   /** Short summary for collapsed cells. */

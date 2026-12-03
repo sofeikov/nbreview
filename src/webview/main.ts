@@ -6,6 +6,7 @@ import { pickCommits, sameChoice, short, type RangeChoice } from '../core/range.
 import { identifierAt, type Identifier } from '../core/navigate.ts';
 import { REACTIONS, REACTION_NAMES, type ReactionContent } from '../core/reactions.ts';
 import { showsThread, type CommentFilter } from '../core/commentFilter.ts';
+import { alignAnchors, type AlignBlock } from '../core/align.ts';
 import { diffPixels, pairImages, type ImagePair } from './imageDiff.ts';
 import { button, h, icon, onThemeChange, restoreSelection, sanitize, saveSelection, timeAgo, type Child } from './dom.ts';
 import { drawDiagrams } from './mermaid.ts';
@@ -1060,6 +1061,7 @@ function renderMarkdown(c: CellVM): HTMLElement {
     sides.push({ side: 'RIGHT', html: c.headHtml, cellId: c.headId! });
   }
   const wrap = h('div', { class: `rendered${sides.length === 2 ? ' two' : ''}` });
+  const cols: HTMLElement[] = [];
   for (const s of sides) {
     const col = h('div', { class: `md-col side-${s.side} ${c.status}`, html: s.html });
     if (sides.length === 2) {
@@ -1067,11 +1069,134 @@ function renderMarkdown(c: CellVM): HTMLElement {
     }
     decorateBlocks(col, c, s.side, s.cellId);
     wrap.append(col);
+    cols.push(col);
   }
   if (!sides.length || !c.headHtml && !c.baseHtml) {
     wrap.append(h('div', { class: 'empty-cell', text: 'empty cell' }));
   }
+  if (cols.length === 2 && c.mdPairs) {
+    alignColumns(wrap, cols[0], cols[1], c.mdPairs);
+  }
   return wrap;
+}
+
+// Side-by-side Markdown: blocks that are in both versions start level ------------------------
+
+/** The gaps of a pair of columns: one before each anchor block on each side, and one at the end. */
+interface AlignGap {
+  base: HTMLElement | undefined;
+  head: HTMLElement | undefined;
+  baseGap: HTMLElement;
+  headGap: HTMLElement;
+}
+
+const alignedPairs = new Map<HTMLElement, { base: HTMLElement; head: HTMLElement; gaps: AlignGap[] }>();
+const alignDue = new Set<HTMLElement>();
+let alignFrame = 0;
+// A column grows when a thread opens, an image loads or the page gets narrower: line up its pair
+// again, in the next frame, so the observer doesn't see its own changes in the same one.
+const alignObserver = new ResizeObserver(entries => {
+  for (const e of entries) {
+    const wrap = e.target.parentElement;
+    if (wrap) {
+      alignDue.add(wrap);
+    }
+  }
+  cancelAnimationFrame(alignFrame);
+  alignFrame = requestAnimationFrame(realignDue);
+});
+
+/**
+ * Puts a gap before each block of the two columns that matches a block of the other column, and
+ * one at the end of each column. Their heights are set once the columns are laid out (`realign`).
+ * A gap opposite blocks that only one version has is hatched.
+ */
+function alignColumns(wrap: HTMLElement, base: HTMLElement, head: HTMLElement, pairs: [number, number][]): void {
+  const blocksA = alignBlocks(base);
+  const blocksB = alignBlocks(head);
+  const gap = (side: 'add' | 'del', filled: boolean) => h('div', { class: `md-gap${filled ? ` fill-${side}` : ''}`, 'aria-hidden': 'true' });
+  const gaps = alignAnchors(pairs, blocksA.map(b => b.info), blocksB.map(b => b.info)).map(a => {
+    const g: AlignGap = { base: blocksA[a.base]?.el, head: blocksB[a.head]?.el, baseGap: gap('add', a.headExtra), headGap: gap('del', a.baseExtra) };
+    g.base ? g.base.before(g.baseGap) : base.append(g.baseGap);
+    g.head ? g.head.before(g.headGap) : head.append(g.headGap);
+    return g;
+  });
+  wrap.classList.add('aligned');
+  alignedPairs.set(wrap, { base, head, gaps });
+  alignObserver.observe(base);
+  alignObserver.observe(head);
+}
+
+/** The blocks of a column that can be put level, in document order, looked into as for comments. */
+function alignBlocks(parent: HTMLElement, parentIndex = -1, out: { el: HTMLElement; info: AlignBlock }[] = []): { el: HTMLElement; info: AlignBlock }[] {
+  for (const el of parent.children) {
+    if (!(el instanceof HTMLElement) || el.matches('.col-label, .md-gap')) {
+      continue;
+    }
+    // A code block has source lines on its lines only: its own lines take in the fences too.
+    const own = el.dataset.src?.split('-').map(Number);
+    const lines = el.tagName === 'PRE' && !own ? blockRange(el) : undefined;
+    const src = own ?? (lines && [lines[0] - 1, lines[1] + 1]);
+    let index = parentIndex;
+    if (src?.length === 2) {
+      index = out.length;
+      out.push({ el, info: { start: src[0], end: src[1], parent: parentIndex } });
+    }
+    if (el.matches('ul, ol, li, blockquote, .qdiv')) {
+      alignBlocks(el, index, out);
+    }
+  }
+  return out;
+}
+
+function realignDue(): void {
+  for (const [wrap, pair] of alignedPairs) {
+    if (!wrap.isConnected) {
+      alignedPairs.delete(wrap);
+      alignObserver.unobserve(pair.base);
+      alignObserver.unobserve(pair.head);
+    } else if (alignDue.has(wrap)) {
+      realign(pair.base, pair.head, pair.gaps);
+    }
+  }
+  alignDue.clear();
+}
+
+/**
+ * Sets the gaps' heights, from the top: each anchor block starts as low as its partner. A gap
+ * stops the margins around it from collapsing, so its height is corrected once after it is set.
+ * When the columns are stacked (a narrow page) there are no gaps.
+ */
+function realign(base: HTMLElement, head: HTMLElement, gaps: AlignGap[]): void {
+  for (const g of gaps) {
+    g.baseGap.style.height = g.headGap.style.height = '0px';
+  }
+  if (base.offsetWidth === 0 || Math.abs(base.getBoundingClientRect().top - head.getBoundingClientRect().top) > 1) {
+    return;
+  }
+  // The end of a column is the bottom of its last gap.
+  const top = (el: HTMLElement | undefined, gap: HTMLElement) => (el ? el.getBoundingClientRect().top : gap.getBoundingClientRect().bottom);
+  const height = (el: HTMLElement) => parseFloat(el.style.height);
+  for (const g of gaps) {
+    // Lower the higher block: shrink the gap above the lower one if it has one, or grow its own.
+    // A shift smaller than the margins a gap stops collapsing can't be made exactly; it is left.
+    for (let pass = 0; pass < 4; pass++) {
+      const d = top(g.head, g.headGap) - top(g.base, g.baseGap);
+      if (Math.abs(d) < 0.5) {
+        break;
+      }
+      const [low, high] = d > 0 ? [g.headGap, g.baseGap] : [g.baseGap, g.headGap];
+      if (height(low) > 0) {
+        low.style.height = `${Math.max(0, height(low) - Math.abs(d))}px`;
+      } else {
+        high.style.height = `${height(high) + Math.abs(d)}px`;
+      }
+    }
+    // A thin gap is from the blocks' heights, not from blocks of one version: it isn't hatched.
+    for (const x of [g.baseGap, g.headGap]) {
+      x.classList.toggle('thin', height(x) < 12);
+    }
+  }
 }
 
 function blockRange(el: HTMLElement): [number, number] | undefined {

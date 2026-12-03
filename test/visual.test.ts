@@ -186,6 +186,14 @@ test('markdown diff marks added and removed paragraphs as a whole', () => {
   assert.doesNotMatch(head, /<h1[^>]*md-/, 'unchanged heading is not marked');
 });
 
+test('markdown diff pairs the blocks that match, by their first source line', () => {
+  const { pairs } = renderMarkdownDiff(
+    ['# Title', '', 'Old note that goes away entirely.', '', 'Kept paragraph.', '', '```', 'x = 1', '```'],
+    ['# Title', '', 'Kept paragraph.', '', 'A new paragraph.', '', '```', 'x = 2', '```'],
+  );
+  assert.deepEqual(pairs, [[0, 0], [4, 2], [6, 6]], 'the heading, the kept paragraph and the changed code; not the removed or added paragraph');
+});
+
 test('markdown diff works inside list items and on display maths', () => {
   const { base, head } = renderMarkdownDiff(
     ['- first item', '- second item here', '', '$$x^2$$'],

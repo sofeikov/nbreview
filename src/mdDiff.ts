@@ -43,8 +43,19 @@ export interface MarkdownDiffOptions {
   headEnv?: Record<string, unknown>;
 }
 
+/**
+ * HTML of both versions of a Markdown cell, with the changes marked, and the blocks that match:
+ * the first source line of each pair of matching leaves, in document order. The page uses them to
+ * line the two columns up.
+ */
+export interface MarkdownDiff {
+  base: string;
+  head: string;
+  pairs: [number, number][];
+}
+
 /** HTML of both versions of a Markdown cell, with the changes marked. */
-export function renderMarkdownDiff(base: string[], head: string[], options: MarkdownDiffOptions = {}): { base: string; head: string } {
+export function renderMarkdownDiff(base: string[], head: string[], options: MarkdownDiffOptions = {}): MarkdownDiff {
   const md = options.md ?? cellMarkdown;
   // One env per side: a Quarto document numbers its own sections and resolves its own references.
   const envA = options.baseEnv ?? {};
@@ -56,6 +67,13 @@ export function renderMarkdownDiff(base: string[], head: string[], options: Mark
 
   // Line up the leaves: identical ones first, then the changed ones in between by kind and similarity.
   const ops = diffLines(leavesA.map(key), leavesB.map(key));
+  const pairs: [number, number][] = [];
+  const pair = (x: Leaf, y: Leaf) => {
+    const lines = [leafLine(a, x), leafLine(b, y)];
+    if (lines[0] !== undefined && lines[1] !== undefined) {
+      pairs.push(lines as [number, number]);
+    }
+  };
   let removed: Leaf[] = [];
   let added: Leaf[] = [];
   const flush = () => {
@@ -70,6 +88,7 @@ export function renderMarkdownDiff(base: string[], head: string[], options: Mark
         mark(b, added[j], 'md-added');
       }
       diffPair(md, a, x, b, added[k], envA, envB);
+      pair(x, added[k]);
       j = k + 1;
     }
     for (; j < added.length; j++) {
@@ -85,10 +104,22 @@ export function renderMarkdownDiff(base: string[], head: string[], options: Mark
       added.push(leavesB[op.head]);
     } else {
       flush();
+      pair(leavesA[op.base], leavesB[op.head]);
     }
   }
   flush();
-  return { base: md.renderer.render(a, md.options, envA), head: md.renderer.render(b, md.options, envB) };
+  return { base: md.renderer.render(a, md.options, envA), head: md.renderer.render(b, md.options, envB), pairs };
+}
+
+/** The source line a leaf starts on: the line of its own token, or of the block it is in. */
+function leafLine(tokens: Token[], leaf: Leaf): number | undefined {
+  for (let i = leaf.index; i >= 0; i--) {
+    const map = tokens[i].map;
+    if (map) {
+      return map[0];
+    }
+  }
+  return undefined;
 }
 
 function leaves(tokens: Token[]): Leaf[] {

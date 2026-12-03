@@ -311,12 +311,12 @@ function modelFromCells(args: {
 }
 
 /** Rendered Markdown of each version; a changed cell gets its changed words and paragraphs marked. */
-function markdownHtml(p: ReturnType<typeof diffCells>[number], same: boolean): { baseHtml?: string; headHtml?: string } {
+function markdownHtml(p: ReturnType<typeof diffCells>[number], same: boolean): Pick<CellVM, 'baseHtml' | 'headHtml' | 'mdPairs'> {
   const base = p.base?.type === 'markdown' ? p.base : undefined;
   const head = p.head?.type === 'markdown' ? p.head : undefined;
   if (base && head && p.sourceChanged) {
     const diff = renderMarkdownDiff(base.source, head.source);
-    return { baseHtml: diff.base, headHtml: diff.head };
+    return { baseHtml: diff.base, headHtml: diff.head, mdPairs: diff.pairs };
   }
   return {
     baseHtml: base && !same ? renderMarkdownCell(base.source) : undefined,
@@ -329,14 +329,14 @@ function documentHtml(
   p: ReturnType<typeof diffCells>[number],
   same: boolean,
   args: { language: string; quarto?: { base?: QuartoContext; head?: QuartoContext } },
-): { baseHtml?: string; headHtml?: string } {
+): Pick<CellVM, 'baseHtml' | 'headHtml' | 'mdPairs'> {
   const base = p.base?.type === 'markdown' ? p.base : undefined;
   const head = p.head?.type === 'markdown' ? p.head : undefined;
   const quarto = args.language === 'quarto';
   const ctx = args.quarto;
   if (base && head && p.sourceChanged) {
     const diff = renderDocumentDiff(base.source, head.source, { quarto, base: ctx?.base, head: ctx?.head });
-    return { baseHtml: diff.base, headHtml: diff.head };
+    return { baseHtml: diff.base, headHtml: diff.head, mdPairs: diff.pairs };
   }
   return {
     baseHtml: base && !same ? renderDocument(base.source, { quarto, context: ctx?.base }) : undefined,

@@ -5,7 +5,7 @@
 // line numbers stay those of the file.
 import type MarkdownIt from 'markdown-it';
 import { cellMarkdown, escapeHtml, quartoMarkdown } from './render.ts';
-import { renderMarkdownDiff } from './mdDiff.ts';
+import { renderMarkdownDiff, type MarkdownDiff } from './mdDiff.ts';
 import { authorNames, blankFrontMatter, mergeMeta, readFrontMatter, type FrontMatter, type FrontMatterField, type QuartoContext } from './core/quarto.ts';
 
 export interface DocOptions {
@@ -31,7 +31,7 @@ export function renderDocumentDiff(
   base: string[],
   head: string[],
   options: { quarto?: boolean; base?: QuartoContext; head?: QuartoContext } = {},
-): { base: string; head: string } {
+): MarkdownDiff {
   const md = options.quarto ? quartoMarkdown : cellMarkdown;
   const fmA = readFrontMatter(base);
   const fmB = readFrontMatter(head);
@@ -43,6 +43,7 @@ export function renderDocumentDiff(
   return {
     base: frontMatterHtml(md, fmA, fieldMarks(fmA, fmB, 'md-removed'), baseEnv) + diff.base,
     head: frontMatterHtml(md, fmB, fieldMarks(fmB, fmA, 'md-added'), headEnv) + diff.head,
+    pairs: diff.pairs,
   };
 }
 

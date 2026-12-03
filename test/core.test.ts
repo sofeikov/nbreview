@@ -339,3 +339,27 @@ test('nameMatches looks at the file name and extension only, ignoring case', () 
   assert.equal(nameMatches('run.py', '  run '), true);
   assert.equal(nameMatches('run.py', ''), true);
 });
+
+import { alignAnchors, type AlignBlock } from '../src/core/align.ts';
+
+test('side-by-side Markdown: matching blocks are put level, and blocks of one version are noted', () => {
+  const top = (start: number, end = start): AlignBlock => ({ start, end, parent: -1 });
+  // Old: heading, paragraph, heading. New: heading, paragraph, an added table, heading.
+  const base = [top(0), top(2), top(4)];
+  const head = [top(0), top(2), top(4, 7), top(9)];
+  assert.deepEqual(alignAnchors([[0, 0], [2, 2], [4, 9]], base, head), [
+    { base: 0, head: 0, baseExtra: false, headExtra: false },
+    { base: 1, head: 1, baseExtra: false, headExtra: false },
+    { base: 2, head: 3, baseExtra: false, headExtra: true },
+    { base: 3, head: 4, baseExtra: false, headExtra: false },
+  ]);
+});
+
+test('side-by-side Markdown: pairs go to the innermost block, never back up or twice to one block', () => {
+  // A list (lines 0-3) with two items; then a paragraph.
+  const base: AlignBlock[] = [{ start: 0, end: 3, parent: -1 }, { start: 0, end: 0, parent: 0 }, { start: 2, end: 2, parent: 0 }, { start: 5, end: 5, parent: -1 }];
+  const head: AlignBlock[] = [{ start: 0, end: 1, parent: -1 }, { start: 0, end: 0, parent: 0 }, { start: 1, end: 1, parent: 0 }, { start: 3, end: 3, parent: -1 }];
+  const anchors = alignAnchors([[0, 0], [2, 1], [2, 1], [5, 3], [0, 0]], base, head);
+  assert.deepEqual(anchors.map(a => [a.base, a.head]), [[1, 1], [2, 2], [3, 3], [4, 4]]);
+  assert.ok(anchors.every(a => !a.baseExtra && !a.headExtra), 'the list around an item is not a block of its own version');
+});
