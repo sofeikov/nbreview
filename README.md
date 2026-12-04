@@ -206,6 +206,8 @@ The core does not use the VS Code API and is in `src/core/`:
 ### 0.45.0
 - **Quarto build of local files.** The rendered diff and the preview of a `.qmd` file have the flask button of the review page. It builds the working-tree file in its folder, from a copy that is removed afterwards, and a Git version from an export of the repository. The page then shows the computed values, tables and figures, and marks a value that changed.
 - **Quarto build: projects that freeze their computations are built.** The build turns `freeze` off, so Quarto runs the code and keeps the notebook the page reads.
+- **The rendered diff and the preview come back after a reload or an update.** They showed the old page and no longer answered after Restart Extensions. They now show the file of the diff or Quarto editor on screen.
+- **A deleted part of a formula is easier to see on a light theme.**
 
 ### 0.44.0
 - **Formula diff.** A changed LaTeX formula has only its changed parts marked, such as one subscript, one added term or a changed number, inline and in display maths, on the review page and in the local rendered diff. Setting `nbreview.formulaDiff` marks the whole formula instead.

@@ -58,6 +58,7 @@ export class LocalDiff implements vscode.Disposable {
   constructor(private readonly ctx: vscode.ExtensionContext, private readonly mode: 'diff' | 'preview', private readonly builds: LocalQuartoBuilds) {
     this.scripts = new OutputScripts(ctx.globalStorageUri.fsPath);
     this.disposables.push(
+      vscode.window.registerWebviewPanelSerializer(this.viewType(), { deserializeWebviewPanel: async panel => this.revive(panel) }),
       // A new result redraws the page; a build that moves on only changes its state.
       builds.onDidChange(e => void (e.results ? this.render() : this.refreshState())),
       vscode.workspace.onDidChangeTextDocument(e => this.onDocumentChanged(e.document.uri)),
@@ -190,14 +191,52 @@ export class LocalDiff implements vscode.Disposable {
     }
   }
 
+  private viewType(): string {
+    return this.mode === 'preview' ? 'nbreview.preview' : 'nbreview.localDiff';
+  }
+
   private createPanel(): vscode.WebviewPanel {
     const dist = vscode.Uri.joinPath(this.ctx.extensionUri, 'dist');
     const panel = vscode.window.createWebviewPanel(
-      this.mode === 'preview' ? 'nbreview.preview' : 'nbreview.localDiff',
+      this.viewType(),
       this.mode === 'preview' ? 'Preview' : 'Rendered diff',
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [dist], enableFindWidget: true },
     );
+    return this.setUp(panel);
+  }
+
+  /**
+   * A panel of a window that was reloaded, or of the extension before an update in place: it
+   * shows the file of the diff or Quarto editor on screen, and goes when there is none. Without
+   * this, the old panel stays on screen and no longer answers.
+   */
+  private revive(panel: vscode.WebviewPanel): void {
+    if (this.panel) {
+      panel.dispose();
+      return;
+    }
+    let pair: Pair | undefined;
+    if (this.mode === 'preview') {
+      const doc = vscode.window.visibleTextEditors.map(e => e.document).find(d => PREVIEWED.test(d.uri.path) && d.uri.scheme === 'file');
+      pair = doc && { original: doc.uri, modified: doc.uri };
+    } else {
+      const groups = [vscode.window.tabGroups.activeTabGroup, ...vscode.window.tabGroups.all];
+      const input = groups.map(g => g.activeTab?.input).find(isRenderedDiff);
+      pair = input && { original: input.original, modified: input.modified };
+    }
+    if (!pair) {
+      panel.dispose();
+      return;
+    }
+    this.panel = this.setUp(panel);
+    this.pair = pair;
+    this.panel.title = `${this.mode === 'preview' ? 'Preview' : 'Rendered'}: ${this.relativePath(pair.modified).split('/').pop()}`;
+  }
+
+  private setUp(panel: vscode.WebviewPanel): vscode.WebviewPanel {
+    const dist = vscode.Uri.joinPath(this.ctx.extensionUri, 'dist');
+    panel.webview.options = { enableScripts: true, localResourceRoots: [dist] };
     panel.iconPath = vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'icon.svg');
     this.ready = false;
     panel.webview.html = reviewPageHtml(panel.webview, dist, '');

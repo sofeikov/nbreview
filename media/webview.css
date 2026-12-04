@@ -313,6 +313,8 @@ body.vscode-light .hljs-params, body.vscode-light .hljs-attr, body.vscode-light 
 .md-col span.m-del { box-shadow: 0 0 0 1px color-mix(in srgb, var(--del-mark) 70%, transparent); }
 .md-col span.m-ins { box-shadow: 0 0 0 1px color-mix(in srgb, var(--add-mark) 70%, transparent); }
 .md-col .katex .f-del { background: color-mix(in srgb, var(--del-mark) 45%, transparent); border-radius: 2px; }
+/* On a light theme the pink mark sits on the pink tint of its changed block: a stronger mix keeps it apart. */
+body.vscode-light .md-col .katex .f-del { background: color-mix(in srgb, var(--del-mark) 65%, transparent); }
 .md-col .katex .f-ins { background: color-mix(in srgb, var(--add-mark) 45%, transparent); border-radius: 2px; }
 /* Formulas and code blocks change as a whole: tint them on each side. */
 .md-col .changed-del div.md-changed, .md-col div.md-changed.changed-del, .md-col .changed-del pre:has(code.md-changed) { background: color-mix(in srgb, var(--del-line) 55%, transparent); border-radius: 3px; }

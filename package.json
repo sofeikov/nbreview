@@ -57,6 +57,8 @@
   "activationEvents": [
     "onWebviewPanel:nbreview.visual",
     "onWebviewPanel:nbreview.overview",
+    "onWebviewPanel:nbreview.localDiff",
+    "onWebviewPanel:nbreview.preview",
     "onStartupFinished"
   ],
   "contributes": {
