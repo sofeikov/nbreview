@@ -310,4 +310,6 @@ export type WebviewMessage =
   /** Copies the pull request's GitHub link to the clipboard. */
   | { type: 'copyLink'; url: string }
   /** A local diff was scrolled by the reader: the line of the new version (0-based, fractional) now at the top. */
-  | { type: 'scrolledToLine'; line: number };
+  | { type: 'scrolledToLine'; line: number }
+  /** A local diff has drawn the last model: the extension sends the next one only then. */
+  | { type: 'drawn' };

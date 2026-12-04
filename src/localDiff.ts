@@ -51,6 +51,8 @@ export class LocalDiff implements vscode.Disposable {
   /** A render for an edit is running, and another edit came during it (see `renderLatest`). */
   private rendering = false;
   private again = false;
+  /** Models sent to the page that it hasn't drawn yet: each one's wait ends when it says `drawn`. */
+  private undrawn: (() => void)[] = [];
   /** The page's "Hide noise" switch, for this panel only. */
   private hideNoise = false;
   private viewModel?: Promise<typeof import('./viewModel.ts')>;
@@ -310,6 +312,8 @@ export class LocalDiff implements vscode.Disposable {
     panel.webview.options = { enableScripts: true, localResourceRoots: [dist, ...(vscode.workspace.workspaceFolders ?? []).map(f => f.uri)] };
     panel.iconPath = vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'icon.svg');
     this.ready = false;
+    // A new page draws none of the models sent to the old one.
+    this.undrawn.splice(0).forEach(done => done());
     panel.webview.html = reviewPageHtml(panel.webview, dist, '');
     panel.webview.onDidReceiveMessage((msg: WebviewMessage) => this.handle(msg).catch(e => this.post({ type: 'error', message: e instanceof Error ? e.message : String(e) })));
     panel.onDidDispose(() => {
@@ -317,6 +321,7 @@ export class LocalDiff implements vscode.Disposable {
       this.pair = undefined;
       this.shown = undefined;
       this.ready = false;
+      this.undrawn.splice(0).forEach(done => done());
     });
     return panel;
   }
@@ -326,6 +331,9 @@ export class LocalDiff implements vscode.Disposable {
       case 'ready':
         this.ready = true;
         await this.render();
+        return;
+      case 'drawn':
+        this.undrawn.shift()?.();
         return;
       case 'buildQuarto':
         await this.buildQuarto();
@@ -440,7 +448,9 @@ export class LocalDiff implements vscode.Disposable {
 
   /**
    * Renders for an edit. A render of a long file takes longer than the pause before it, so an
-   * edit during a render waits for it and then renders once, with the latest text.
+   * edit during a render waits for it and then renders once, with the latest text. A render ends
+   * when the page has drawn its model: the page takes longer to draw a long file than the
+   * extension takes to make one, and models sent faster than that would queue in the page.
    */
   private async renderLatest(): Promise<void> {
     if (this.rendering) {
@@ -567,6 +577,18 @@ export class LocalDiff implements vscode.Disposable {
     this.shown = pair;
     this.post({ type: 'model', model });
     this.sendState(quarto);
+    const drawn = new Promise<void>(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      // A page that doesn't answer (it is reloading) stops no render for long.
+      const timer = setTimeout(() => {
+        this.undrawn = this.undrawn.filter(d => d !== done);
+        resolve();
+      }, 3000);
+      this.undrawn.push(done);
+    });
     // A new file starts where its source editor is. A diff editor that has just opened, or come
     // back to the front, gives the cursor's place or its old one at first and sends no event when
     // it settles, so its place is read again a little later.
@@ -580,6 +602,7 @@ export class LocalDiff implements vscode.Disposable {
         }, ms);
       }
     }
+    await drawn;
   }
 
   /** The Quarto builds of the page's versions, whose texts are `base` and `head`, and what they computed. */

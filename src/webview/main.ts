@@ -2440,6 +2440,9 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       }
       showSpot();
       showThread();
+      if (model.local) {
+        post({ type: 'drawn' });
+      }
       break;
     }
     case 'goTo':

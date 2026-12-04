@@ -205,7 +205,7 @@ The core does not use the VS Code API and is in `src/core/`:
 
 ### 0.46.0
 - **Images in the local rendered diff and the preview.** An image with a relative path, such as `![](figures/plot.png)`, shows from the working tree, on both sides of the diff.
-- **Faster live updates.** The rendered diff and the preview update 100 ms after you stop typing, not 300 ms, and each formula is rendered once and kept.
+- **Faster live updates.** The rendered diff and the preview update 100 ms after you stop typing, not 300 ms, and each formula is rendered once and kept. While you type in a long document, the page shows the latest text and doesn't fall behind.
 
 ### 0.45.0
 - **Quarto build of local files.** The rendered diff and the preview of a `.qmd` file have the flask button of the review page. It builds the working-tree file in its folder, from a copy that is removed afterwards, and a Git version from an export of the repository. The page then shows the computed values, tables and figures, and marks a value that changed.
