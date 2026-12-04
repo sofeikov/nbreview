@@ -481,3 +481,12 @@ test('local diff: versions are named from their URIs', () => {
   assert.equal(versionName('git', 'not json'), 'Git');
   assert.equal(versionName('vscode-userdata', ''), 'vscode-userdata');
 });
+
+test('local preview: one Quarto file renders once, unchanged, with its cross-references', () => {
+  const text = '## Intro {#sec-intro}\n\nSee @sec-intro.\n';
+  const vm = buildLocalViewModel('report.qmd', text, text, { base: '', head: '', preview: true });
+  assert.equal(vm.local?.preview, true);
+  assert.equal(vm.cells[0].status, 'unchanged');
+  assert.equal(vm.cells[0].baseHtml, undefined);
+  assert.match(vm.cells[0].headHtml!, /href="#sec-intro"/);
+});

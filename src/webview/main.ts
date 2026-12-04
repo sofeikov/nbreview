@@ -160,6 +160,8 @@ function render(): void {
 function renderToolbar(m: ViewModel): HTMLElement {
   const slash = m.path.lastIndexOf('/');
   const pr = m.pr;
+  // The preview of one file has nothing to compare.
+  const diff = !m.local?.preview;
   const linesTitle = m.range
     ? `Source lines changed ${m.range.describe}.`
     : m.kind === 'notebook'
@@ -188,9 +190,9 @@ function renderToolbar(m: ViewModel): HTMLElement {
       pr && button(`#${pr.number}`, () => post({ type: 'openOverview' }), { class: 'pr', title: `${pr.title}: show the overview (status, description and conversation)` }),
       pr && panel.stack && stack.stepper(panel.stack),
       pr && button(icon('copy'), () => post({ type: 'copyLink', url: pr.url }), { class: 'icon-btn', title: 'Copy the link to this pull request' }),
-      m.local && h('span', { class: 'versions', text: `${m.local.base} ↔ ${m.local.head}` }),
-      ...chips,
-      h('span', { class: 'summary', text: (m.kind === 'file' ? fileSummary(m) : describe.join(' · ') || 'no cell changes') + (m.range ? ` ${m.range.describe}` : '') }),
+      m.local && diff && h('span', { class: 'versions', text: `${m.local.base} ↔ ${m.local.head}` }),
+      ...(diff ? chips : []),
+      diff && h('span', { class: 'summary', text: (m.kind === 'file' ? fileSummary(m) : describe.join(' · ') || 'no cell changes') + (m.range ? ` ${m.range.describe}` : '') }),
     ),
     h(
       'div',
@@ -204,15 +206,17 @@ function renderToolbar(m: ViewModel): HTMLElement {
         ['Changes', 'Show changed cells; fold the rest', !ui.showAll, () => { ui.showAll = false; persist(); render(); }],
         ['All cells', 'Show every cell', ui.showAll, () => { ui.showAll = true; persist(); render(); }],
       ]),
-      segmented([
+      diff && segmented([
         ['Split', 'Old and new side by side', layout() === 'split', () => { ui.layout = 'split'; persist(); render(); }],
         ['Unified', 'One column', layout() === 'unified', () => { ui.layout = 'unified'; persist(); render(); }],
       ]),
-      h('div', { class: 'segmented' },
+      diff && h('div', { class: 'segmented' },
         button(icon('arrow-up'), () => jump(-1), { title: 'Previous change (p)' }),
         button(icon('arrow-down'), () => jump(1), { title: 'Next change (n)' })),
       commentControls(),
-      button([icon('diff'), 'Text diff'], () => post({ type: 'openTextDiff' }), { class: 'ghost', title: 'Open the line-by-line text diff' }),
+      diff
+        ? button([icon('diff'), 'Text diff'], () => post({ type: 'openTextDiff' }), { class: 'ghost', title: 'Open the line-by-line text diff' })
+        : button([icon('go-to-file'), 'Source'], () => post({ type: 'openTextDiff' }), { class: 'ghost', title: 'Show the file in its editor' }),
       pr && button([icon('arrow-right'), 'Next file'], () => post({ type: 'nextFile' }), { class: 'ghost', title: 'Open the next file not marked viewed' }),
       pr && h('label', { class: 'viewed', title: 'Mark this notebook as viewed on GitHub' },
         h('input', { type: 'checkbox', checked: panel.viewed, onchange: (e: Event) => post({ type: 'setViewed', viewed: (e.target as HTMLInputElement).checked }) }),
@@ -741,7 +745,7 @@ function renderCells(m: ViewModel): HTMLElement {
     group = [];
   };
   for (const c of m.cells) {
-    if (!ui.showAll && c.status === 'unchanged' && !c.moved && !cellHasThreads(c) && !findingsOf(c).length && !isSpotCell(c)) {
+    if (!ui.showAll && !m.local?.preview && c.status === 'unchanged' && !c.moved && !cellHasThreads(c) && !findingsOf(c).length && !isSpotCell(c)) {
       group.push(c);
     } else {
       flush();
@@ -777,7 +781,7 @@ function renderCell(c: CellVM): HTMLElement {
       button('Rendered', () => { delete ui.mdSource[c.key]; persist(); render(); }, { class: rendered ? 'on' : '' }),
       button('Source', () => { ui.mdSource[c.key] = true; persist(); render(); }, { class: rendered ? '' : 'on' })),
     commentable(cellAnchor().side) && button(icon('comment'), () => openComposer(cellAnchor()), { class: 'icon-btn', title: file ? 'Comment on the whole file' : 'Comment on this cell' }),
-    c.headId && button(icon('diff'), () => post({ type: 'openTextDiff', cellId: file ? undefined : c.headId }), { class: 'icon-btn', title: 'Show in text diff' }),
+    c.headId && !model?.local?.preview && button(icon('diff'), () => post({ type: 'openTextDiff', cellId: file ? undefined : c.headId }), { class: 'icon-btn', title: 'Show in text diff' }),
     panel.local && !model?.image && button(icon('go-to-file'), () => post({ type: 'openInWorkspace', at: cellNavLine(c) }), {
       class: 'icon-btn',
       title: `Open in your workspace${panel.local.branch ? ` (${panel.local.branch})` : ''}, with VS Code's own editor and language tools. ${NAV_KEY}+click a name to go to its definition.`,

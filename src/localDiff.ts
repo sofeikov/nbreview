@@ -1,7 +1,8 @@
 // The rendered diff of a Markdown or Quarto file in the workspace, outside a pull request: the
 // review page, fed the two versions of a diff editor (a Git version, the index or the working
 // tree). It opens next to a diff editor of such a file, follows the active one, and updates while
-// either version changes. It has no comments.
+// either version changes. It has no comments. In `preview` mode the same panel is the preview of
+// one Quarto file, which VS Code doesn't have: one column, next to the file's editor.
 import * as vscode from 'vscode';
 import { reviewPageHtml } from './pageHtml.ts';
 import { versionName } from './paths.ts';
@@ -9,6 +10,8 @@ import type { HostMessage, WebviewMessage } from './webview/protocol.ts';
 
 /** The files the local diff renders. */
 const RENDERED = /\.(md|markdown|qmd)$/i;
+/** The files that get a preview. VS Code previews Markdown itself. */
+const PREVIEWED = /\.qmd$/i;
 
 /** The two versions of a file that a diff editor shows. */
 interface Pair {
@@ -42,7 +45,18 @@ export class LocalDiff implements vscode.Disposable {
   private shown?: Pair;
   private readonly disposables: vscode.Disposable[] = [];
 
-  constructor(private readonly ctx: vscode.ExtensionContext) {
+  constructor(private readonly ctx: vscode.ExtensionContext, private readonly mode: 'diff' | 'preview') {
+    this.disposables.push(
+      vscode.workspace.onDidChangeTextDocument(e => this.onDocumentChanged(e.document.uri)),
+      vscode.window.onDidChangeTextEditorVisibleRanges(e => this.onEditorScrolled(e.textEditor)),
+    );
+    if (mode === 'preview') {
+      this.disposables.push(
+        vscode.window.onDidChangeActiveTextEditor(e => this.onActiveEditor(e)),
+        vscode.commands.registerCommand('nbreview.showPreviewToSide', (uri?: vscode.Uri) => this.showPreview(uri)),
+      );
+      return;
+    }
     this.disposables.push(
       vscode.window.tabGroups.onDidChangeTabs(e => {
         const tab = [...e.opened, ...e.changed].find(t => t.isActive && isRenderedDiff(t.input));
@@ -50,8 +64,6 @@ export class LocalDiff implements vscode.Disposable {
           this.onTab(tab);
         }
       }),
-      vscode.workspace.onDidChangeTextDocument(e => this.onDocumentChanged(e.document.uri)),
-      vscode.window.onDidChangeTextEditorVisibleRanges(e => this.onEditorScrolled(e.textEditor)),
       vscode.commands.registerCommand('nbreview.showRenderedDiff', (uri?: vscode.Uri) => this.showForActiveTab(uri)),
       vscode.commands.registerCommand('nbreview.compareWithHead', (uri?: vscode.Uri) => this.compareWithHead(uri)),
       vscode.commands.registerCommand('nbreview.openChange', (...states: unknown[]) => this.openChange(states)),
@@ -123,19 +135,41 @@ export class LocalDiff implements vscode.Disposable {
     }
   }
 
-  /** Shows a pair in the panel, next to the diff editor in `group`. */
-  private show(pair: Pair, group: vscode.TabGroup | undefined): void {
+  /** Command: the preview of a Quarto file, next to its editor. */
+  private showPreview(uri?: vscode.Uri): void {
+    const target = uri instanceof vscode.Uri ? uri : vscode.window.activeTextEditor?.document.uri;
+    if (!target || !PREVIEWED.test(target.path)) {
+      void vscode.window.showInformationMessage('Open a Quarto (.qmd) file first.');
+      return;
+    }
+    this.show({ original: target, modified: target }, vscode.window.tabGroups.activeTabGroup);
+  }
+
+  /** An open preview follows the active Quarto editor, as VS Code's Markdown preview does. */
+  private onActiveEditor(editor: vscode.TextEditor | undefined): void {
+    const uri = editor?.document.uri;
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    if (!this.panel || !uri || !PREVIEWED.test(uri.path) || tab?.input instanceof vscode.TabInputTextDiff || uri.toString() === this.pair?.modified.toString()) {
+      return;
+    }
+    this.show({ original: uri, modified: uri }, undefined, false);
+  }
+
+  /** Shows a pair in the panel, next to the editor in `group`; without `reveal`, a hidden panel stays hidden. */
+  private show(pair: Pair, group: vscode.TabGroup | undefined, reveal = true): void {
     const same = !!this.pair && this.pair.original.toString() === pair.original.toString() && this.pair.modified.toString() === pair.modified.toString();
     this.pair = pair;
     if (!this.panel) {
       this.panel = this.createPanel();
+    } else if (!reveal) {
+      // Leave the panel where it is.
     } else if (group && this.panel.viewColumn === group.viewColumn) {
       // Don't cover the source diff: move next to it.
       this.panel.reveal(vscode.ViewColumn.Beside, true);
     } else if (!this.panel.visible) {
       this.panel.reveal(this.panel.viewColumn, true);
     }
-    this.panel.title = `Rendered: ${this.relativePath(pair.modified).split('/').pop()}`;
+    this.panel.title = `${this.mode === 'preview' ? 'Preview' : 'Rendered'}: ${this.relativePath(pair.modified).split('/').pop()}`;
     if (!same) {
       void this.render();
     }
@@ -144,8 +178,8 @@ export class LocalDiff implements vscode.Disposable {
   private createPanel(): vscode.WebviewPanel {
     const dist = vscode.Uri.joinPath(this.ctx.extensionUri, 'dist');
     const panel = vscode.window.createWebviewPanel(
-      'nbreview.localDiff',
-      'Rendered diff',
+      this.mode === 'preview' ? 'nbreview.preview' : 'nbreview.localDiff',
+      this.mode === 'preview' ? 'Preview' : 'Rendered diff',
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [dist], enableFindWidget: true },
     );
@@ -173,7 +207,9 @@ export class LocalDiff implements vscode.Disposable {
         await this.render();
         return;
       case 'openTextDiff':
-        if (this.pair) {
+        if (this.pair && this.mode === 'preview') {
+          await vscode.window.showTextDocument(this.pair.modified, { viewColumn: vscode.ViewColumn.Beside });
+        } else if (this.pair) {
           await this.revealSourceDiff(this.pair);
         }
         return;
@@ -251,19 +287,22 @@ export class LocalDiff implements vscode.Disposable {
       return;
     }
     const vm = await (this.viewModel ??= import('./viewModel.ts'));
-    const [base, head] = await Promise.all([readText(pair.original), readText(pair.modified)]);
+    const preview = this.mode === 'preview';
+    const [base, head] = preview ? await readText(pair.modified).then(t => [t, t]) : await Promise.all([readText(pair.original), readText(pair.modified)]);
     // Both versions read the project, bibliography and included files from the working tree,
     // relative to the workspace folder (or, outside one, the file's own folder).
     const file = vscode.Uri.file(pair.modified.fsPath);
     const folder = vscode.workspace.getWorkspaceFolder(file)?.uri ?? vscode.Uri.joinPath(file, '..');
     const path = file.path.slice(folder.path.replace(/\/$/, '').length + 1);
     const read = async (p: string) => new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(folder, p)));
-    const [baseCtx, headCtx] = await Promise.all([vm.loadQuartoContext(path, base, read), vm.loadQuartoContext(path, head, read)]);
+    const [baseCtx, headCtx] = preview
+      ? await vm.loadQuartoContext(path, head, read).then(c => [c, c])
+      : await Promise.all([vm.loadQuartoContext(path, base, read), vm.loadQuartoContext(path, head, read)]);
     // A newer pair replaced this one while the files were read.
     if (pair !== this.pair) {
       return;
     }
-    const labels = { base: versionLabel(pair.original), head: versionLabel(pair.modified) };
+    const labels = preview ? { base: '', head: '', preview } : { base: versionLabel(pair.original), head: versionLabel(pair.modified) };
     const model = vm.buildLocalViewModel(this.relativePath(pair.modified), base, head, labels, { hideNoise: this.hideNoise, quarto: { base: baseCtx, head: headCtx } });
     const first = !this.shown || this.shown.original.toString() !== pair.original.toString() || this.shown.modified.toString() !== pair.modified.toString();
     this.shown = pair;

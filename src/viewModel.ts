@@ -170,13 +170,14 @@ export function buildFileViewModel(
 /**
  * The page's data for a local diff: two versions of a Markdown or Quarto file in the workspace,
  * such as `HEAD` and the working tree, named by `labels`. It has no pull request and no threads.
- * `base` or `head` is undefined when that version has no file.
+ * `base` or `head` is undefined when that version has no file. A preview (`labels.preview`) has
+ * the same text on both sides.
  */
 export function buildLocalViewModel(
   path: string,
   base: string | undefined,
   head: string | undefined,
-  labels: { base: string; head: string },
+  labels: NonNullable<ViewModel['local']>,
   options: { hideNoise?: boolean; quarto?: { base?: QuartoContext; head?: QuartoContext } } = {},
 ): ViewModel {
   const status = base === undefined ? 'added' : head === undefined ? 'removed' : 'modified';

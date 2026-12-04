@@ -28,7 +28,7 @@ let prList: PrList;
 export function activate(context: vscode.ExtensionContext): void {
   ctx = context;
   // The extension starts with VS Code for this: a diff of a Markdown file opens its rendered diff.
-  context.subscriptions.push(new LocalDiff(context));
+  context.subscriptions.push(new LocalDiff(context, 'diff'), new LocalDiff(context, 'preview'));
   log = vscode.window.createOutputChannel('Notebook Review');
   state = new ReviewState(context);
   text = new TextReview(state, context);

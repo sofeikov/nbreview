@@ -62,6 +62,7 @@ const RUN = [
   { command: 'nbreview.back' },
   { command: 'nbreview.showRenderedDiff' },
   { command: 'nbreview.compareWithHead' },
+  { command: 'nbreview.showPreviewToSide' },
 ];
 // Commands that can't run here, and why. A new command must go in one of the two lists.
 const SKIP = {

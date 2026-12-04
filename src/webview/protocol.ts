@@ -15,9 +15,10 @@ export interface ViewModel {
   pr?: { number: number; title: string; url: string };
   /**
    * Set on a local diff: two versions of a file in the workspace, such as `HEAD` and the working
-   * tree, named by `base` and `head`. It has no pull request, so it takes no comments.
+   * tree, named by `base` and `head`. It has no pull request, so it takes no comments. With
+   * `preview`, it is the preview of one Quarto file: both versions are the editor's text.
    */
-  local?: { base: string; head: string };
+  local?: { base: string; head: string; preview?: boolean };
   path: string;
   /** A notebook, or any other changed file shown as one cell. */
   kind: 'notebook' | 'file';
