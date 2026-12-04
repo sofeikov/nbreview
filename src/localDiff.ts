@@ -182,7 +182,8 @@ export class LocalDiff implements vscode.Disposable {
     const same = !!this.pair && this.pair.original.toString() === pair.original.toString() && this.pair.modified.toString() === pair.modified.toString();
     this.pair = pair;
     if (!this.panel) {
-      this.panel = this.createPanel(column);
+      // A tab of this kind left by a reload or an update (replaced by this one) gives the place.
+      this.panel = this.createPanel(column ?? this.tabColumn());
     } else if (!reveal) {
       // Leave the panel where it is.
     } else if (group && this.panel.viewColumn === group.viewColumn) {
@@ -250,6 +251,11 @@ export class LocalDiff implements vscode.Disposable {
     const groups = [vscode.window.tabGroups.activeTabGroup, ...vscode.window.tabGroups.all];
     const input = groups.map(g => g.activeTab?.input).find(isRenderedDiff);
     return input && { original: input.original, modified: input.modified };
+  }
+
+  /** The column of a tab of this panel's kind, if there is one. */
+  private tabColumn(): vscode.ViewColumn | undefined {
+    return vscode.window.tabGroups.all.find(g => g.tabs.some(t => t.input instanceof vscode.TabInputWebview && t.input.viewType.endsWith(this.viewType())))?.viewColumn;
   }
 
   private checkStaleTabs(): void {
