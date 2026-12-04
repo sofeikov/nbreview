@@ -184,7 +184,8 @@ export class LocalDiff implements vscode.Disposable {
     for (const group of vscode.window.tabGroups.all) {
       for (const tab of group.tabs) {
         if (tab.input instanceof vscode.TabInputTextDiff && tab.input.original.toString() === pair.original.toString() && tab.input.modified.toString() === pair.modified.toString()) {
-          await vscode.window.showTextDocument(pair.modified, { viewColumn: group.viewColumn });
+          // The same URIs again bring the open diff tab forward in its group.
+          await vscode.commands.executeCommand('vscode.diff', pair.original, pair.modified, tab.label, { viewColumn: group.viewColumn });
           return;
         }
       }

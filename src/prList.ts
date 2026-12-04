@@ -59,6 +59,11 @@ export class PrList implements vscode.TreeDataProvider<Node>, vscode.Disposable 
     this.changed.fire();
   }
 
+  /** The next look at the panel fetches again: the list no longer fits, such as after a branch change. */
+  markStale(): void {
+    this.loadedAt = 0;
+  }
+
   isStale(): boolean {
     return Date.now() - this.loadedAt > STALE_MS;
   }

@@ -196,7 +196,8 @@ export function activate(context: vscode.ExtensionContext): void {
   updateLayoutContext();
   updateFilterContext();
   refreshIfStale();
-  watchBranch(context);
+  // A hidden panel fetches when it shows, so a window that isn't used for reviews doesn't call GitHub.
+  watchBranch(context, () => (prsView.visible ? void prList.refresh() : prList.markStale()));
 
   // Pick up where the reviewer left off after a reload, once they look at a review: the extension
   // starts with every window, and a window that isn't used for a review shouldn't call GitHub.
@@ -229,7 +230,7 @@ function pathFromArg(arg?: Node | vscode.Uri | string): string | undefined {
 }
 
 /** Refreshes the pull request list when the checked-out branch changes ("This branch" follows it). */
-function watchBranch(context: vscode.ExtensionContext): void {
+function watchBranch(context: vscode.ExtensionContext, onChange: () => void): void {
   const git = vscode.extensions.getExtension('vscode.git');
   const hook = (api: any) => {
     const branches = new Map<unknown, string | undefined>();
@@ -239,7 +240,7 @@ function watchBranch(context: vscode.ExtensionContext): void {
         const name = repo.state?.HEAD?.name;
         if (name !== branches.get(repo)) {
           branches.set(repo, name);
-          void prList.refresh();
+          onChange();
         }
       }));
     };
