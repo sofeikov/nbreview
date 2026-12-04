@@ -79,6 +79,17 @@ export function codeLinesHtml(lines: string[], first: number | undefined, marks:
 function documentMarkdown(quarto = false): MarkdownIt {
   const md = new MarkdownIt({ html: true, linkify: true, highlight: highlightFence });
   (md as any).use((katex as any).default ?? katex, { throwOnError: false });
+  // A display formula inside a paragraph (`text $$x$$ text`, an inline token, without a source
+  // map) is a `<p>` in a `<p>`, which the browser splits, leaving the diff's mark around nothing:
+  // it is a block-like span instead.
+  for (const name of ['math_block', 'math_inline_bare_block']) {
+    const original = md.renderer.rules[name];
+    if (original) {
+      md.renderer.rules[name] = (tokens, idx, options, env, self) => tokens[idx].map
+        ? original(tokens, idx, options, env, self)
+        : original(tokens, idx, options, env, self).replace(/^<p class="katex-block([^"]*)"([^>]*)>([\s\S]*)<\/p>\n?$/, '<span class="katex-block$1"$2>$3</span>');
+    }
+  }
   // A formula of a diff with its changed parts marked is rendered already (`formulaHtml`, see
   // mdDiff.ts); this goes under every other wrapper, so it keeps its source lines and number.
   for (const name of ['math_block', 'math_inline']) {

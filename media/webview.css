@@ -479,6 +479,7 @@ body.vscode-light .md-col .katex .f-del { background: color-mix(in srgb, var(--d
 .md-col .qdiv.columns { display: flex; gap: 16px; }
 .md-col .qdiv.column { flex: 1 1 0; min-width: 0; }
 .md-col .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+span.katex-block { display: block; }
 
 /* --- Outputs ------------------------------------------------------------------------------- */
 

@@ -206,7 +206,8 @@ The core does not use the VS Code API and is in `src/core/`:
 ### 0.45.0
 - **Quarto build of local files.** The rendered diff and the preview of a `.qmd` file have the flask button of the review page. It builds the working-tree file in its folder, from a copy that is removed afterwards, and a Git version from an export of the repository. The page then shows the computed values, tables and figures, and marks a value that changed.
 - **Quarto build: projects that freeze their computations are built.** The build turns `freeze` off, so Quarto runs the code and keeps the notebook the page reads.
-- **The rendered diff and the preview come back after a reload or an update.** They showed the old page and no longer answered after Restart Extensions. They now show the file of the diff or Quarto editor on screen.
+- **The rendered diff and the preview come back after a reload or an update.** After Restart Extensions, a panel that was open showed the old page and no longer answered. It is now replaced by a working one for the file on screen.
+- **Formula diff: a display formula inside a paragraph** (`text $$x$$ text`) has its changed part marked. It showed no mark.
 - **A deleted part of a formula is easier to see on a light theme.**
 
 ### 0.44.0

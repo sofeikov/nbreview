@@ -294,7 +294,7 @@ function renderQuartoBox(q: NonNullable<PanelState['quarto']>): HTMLElement {
   const what = q.sides.length > 1 ? 'the old and the new version' : 'this version';
   return h('div', { class: 'quarto-box', role: 'dialog', 'aria-label': 'Quarto build' },
     h('div', { class: 'quarto-box-head' }, 'Quarto build', h('span', { class: 'tag', text: 'Experimental' })),
-    h('div', { class: 'muted', text: `Builds the document with Quarto at ${what}, and shows what it computes: the values in its sentences, its tables and its figures. With both versions built, a number that changed is marked even where the text around it didn't.` }),
+    h('div', { class: 'muted', text: `Builds the document with Quarto at ${what}, and shows what it computes: the values in its sentences, its tables and its figures.${q.sides.length > 1 ? ' With both versions built, a number that changed is marked even where the text around it didn\u2019t.' : ''}` }),
     h('div', { class: 'quarto-sides' }, ...q.sides.map(s =>
       h('div', { class: `quarto-side${s.built ? ' built' : ''}` },
         s.built ? icon('check') : h('span', { class: 'codicon' }),

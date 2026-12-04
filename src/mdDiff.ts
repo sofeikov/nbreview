@@ -31,6 +31,8 @@ interface Atom {
   html: string;
   /** The LaTeX of inline maths, whose changed parts can be marked inside it. */
   tex?: string;
+  /** The maths is a display formula inside a paragraph (`$$…$$`). */
+  display?: boolean;
   /** The open inline tokens (strong, em, link...) around the atom. */
   ctx: Token[];
   space: boolean;
@@ -274,10 +276,12 @@ function pairFormulas(ops: ReturnType<typeof diffLines>, atomsA: Atom[], atomsB:
     if (mathA.length && mathA.length === mathB.length) {
       mathA.forEach((i, k) => {
         const j = mathB[k];
-        const d = diffFormula(atomsA[i].tex!, atomsB[j].tex!, false);
+        const display = !!atomsA[i].display;
+        const d = display === !!atomsB[j].display ? diffFormula(atomsA[i].tex!, atomsB[j].tex!, display) : undefined;
         if (d) {
-          atomsA[i] = { ...atomsA[i], html: `<span class="m-del">${d.left}</span>` };
-          atomsB[j] = { ...atomsB[j], html: `<span class="m-ins">${d.right}</span>` };
+          const wrap = (html: string) => (display ? `<span class="katex-block">${html}</span>` : html);
+          atomsA[i] = { ...atomsA[i], html: `<span class="m-del">${wrap(d.left)}</span>` };
+          atomsB[j] = { ...atomsB[j], html: `<span class="m-ins">${wrap(d.right)}</span>` };
           delA.delete(i);
           insB.delete(j);
         }
@@ -305,6 +309,9 @@ function pairFormulas(ops: ReturnType<typeof diffLines>, atomsA: Atom[], atomsB:
 function isMath(t: Token): boolean {
   return t.type.startsWith('math_block');
 }
+
+/** The maths tokens inside a paragraph: `$x$`, and a display formula `$$x$$` written in the text. */
+const INLINE_MATH = new Set(['math_inline', 'math_block', 'math_inline_bare_block']);
 
 function atomize(md: MarkdownIt, inline: Token): Atom[] {
   const atoms: Atom[] = [];
@@ -334,7 +341,7 @@ function atomize(md: MarkdownIt, inline: Token): Atom[] {
       // otherwise: a value on one side only isn't a change.
       const html = md.renderer.renderInline([tok], md.options, {});
       const what = tok.type.startsWith('quarto_') ? '' : (tok.meta as { expr?: boolean } | null)?.expr ? diffKey(tok) : html;
-      atoms.push({ key: `${ctxKey}|${tok.type}:${tok.content}:${what}`, html, ctx, space: false, ...(tok.type === 'math_inline' ? { tex: tok.content } : {}) });
+      atoms.push({ key: `${ctxKey}|${tok.type}:${tok.content}:${what}`, html, ctx, space: false, ...(INLINE_MATH.has(tok.type) ? { tex: tok.content, display: tok.type !== 'math_inline' } : {}) });
     }
   }
   return atoms;

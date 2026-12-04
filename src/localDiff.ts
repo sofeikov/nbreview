@@ -47,6 +47,7 @@ export class LocalDiff implements vscode.Disposable {
   /** The lines below its target that the last reveal ended on (see `revealAt`). */
   private revealSlack = 0;
   private slackTimer?: ReturnType<typeof setTimeout>;
+  private staleTimer?: ReturnType<typeof setTimeout>;
   /** The page's "Hide noise" switch, for this panel only. */
   private hideNoise = false;
   private viewModel?: Promise<typeof import('./viewModel.ts')>;
@@ -59,12 +60,17 @@ export class LocalDiff implements vscode.Disposable {
     this.scripts = new OutputScripts(ctx.globalStorageUri.fsPath);
     this.disposables.push(
       vscode.window.registerWebviewPanelSerializer(this.viewType(), { deserializeWebviewPanel: async panel => this.revive(panel) }),
+      vscode.window.tabGroups.onDidChangeTabs(() => this.checkStaleTabs()),
+      vscode.window.tabGroups.onDidChangeTabGroups(() => this.checkStaleTabs()),
+      { dispose: () => clearTimeout(this.staleTimer) },
       // A new result redraws the page; a build that moves on only changes its state.
       builds.onDidChange(e => void (e.results ? this.render() : this.refreshState())),
       vscode.workspace.onDidChangeTextDocument(e => this.onDocumentChanged(e.document.uri)),
       vscode.window.onDidChangeTextEditorVisibleRanges(e => this.onEditorScrolled(e.textEditor)),
       vscode.workspace.onDidChangeConfiguration(e => e.affectsConfiguration('nbreview.formulaDiff') && void this.render()),
     );
+    // A panel left by the version before an update in place is replaced (see replaceStaleTabs).
+    this.checkStaleTabs();
     if (mode === 'preview') {
       this.disposables.push(
         vscode.window.onDidChangeActiveTextEditor(e => this.onActiveEditor(e)),
@@ -216,15 +222,7 @@ export class LocalDiff implements vscode.Disposable {
       panel.dispose();
       return;
     }
-    let pair: Pair | undefined;
-    if (this.mode === 'preview') {
-      const doc = vscode.window.visibleTextEditors.map(e => e.document).find(d => PREVIEWED.test(d.uri.path) && d.uri.scheme === 'file');
-      pair = doc && { original: doc.uri, modified: doc.uri };
-    } else {
-      const groups = [vscode.window.tabGroups.activeTabGroup, ...vscode.window.tabGroups.all];
-      const input = groups.map(g => g.activeTab?.input).find(isRenderedDiff);
-      pair = input && { original: input.original, modified: input.modified };
-    }
+    const pair = this.pairOnScreen();
     if (!pair) {
       panel.dispose();
       return;
@@ -232,6 +230,58 @@ export class LocalDiff implements vscode.Disposable {
     this.panel = this.setUp(panel);
     this.pair = pair;
     this.panel.title = `${this.mode === 'preview' ? 'Preview' : 'Rendered'}: ${this.relativePath(pair.modified).split('/').pop()}`;
+  }
+
+  /** The file of the diff editor (or, for the preview, the Quarto editor) on screen, if there is one. */
+  private pairOnScreen(): Pair | undefined {
+    if (this.mode === 'preview') {
+      const doc = vscode.window.visibleTextEditors.map(e => e.document).find(d => PREVIEWED.test(d.uri.path) && d.uri.scheme === 'file');
+      return doc && { original: doc.uri, modified: doc.uri };
+    }
+    const groups = [vscode.window.tabGroups.activeTabGroup, ...vscode.window.tabGroups.all];
+    const input = groups.map(g => g.activeTab?.input).find(isRenderedDiff);
+    return input && { original: input.original, modified: input.modified };
+  }
+
+  private checkStaleTabs(): void {
+    clearTimeout(this.staleTimer);
+    // A tab restored with the window goes to the serializer as soon as it is shown; this leaves
+    // time for that before a tab nobody owns counts as stale.
+    this.staleTimer = setTimeout(() => void this.replaceStaleTabs(), 2000);
+  }
+
+  /**
+   * After an update with Restart Extensions, a panel that was open keeps the old version's page,
+   * which nothing answers any more: VS Code hands the serializer only the tabs restored with the
+   * window. A tab of this panel's kind that isn't this panel is such a page (there is one panel of
+   * each kind), so it is closed, and the panel opened again for the file on screen. A hidden tab
+   * counts only when this panel is open: without it, the tab may be one restored with the window,
+   * which goes to the serializer when it is shown.
+   */
+  private async replaceStaleTabs(): Promise<void> {
+    const panel = this.panel;
+    const stale: vscode.Tab[] = [];
+    for (const group of vscode.window.tabGroups.all) {
+      for (const tab of group.tabs) {
+        if (!(tab.input instanceof vscode.TabInputWebview) || !tab.input.viewType.endsWith(this.viewType())) {
+          continue;
+        }
+        const here = !!panel && panel.viewColumn === group.viewColumn;
+        // This panel is the shown tab of its group when it is visible; a hidden tab of its group may be it.
+        const ours = here && (panel!.visible ? tab.isActive : !tab.isActive);
+        if (!ours && (tab.isActive || panel)) {
+          stale.push(tab);
+        }
+      }
+    }
+    if (!stale.length) {
+      return;
+    }
+    await vscode.window.tabGroups.close(stale, true);
+    const pair = this.panel ? undefined : this.pairOnScreen();
+    if (pair) {
+      this.show(pair, undefined);
+    }
   }
 
   private setUp(panel: vscode.WebviewPanel): vscode.WebviewPanel {

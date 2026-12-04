@@ -450,6 +450,15 @@ test('formula diff: an inline formula marks its changed subscript, not the whole
   assert.ok(!d.head.includes('x-ins'));
 });
 
+test('formula diff: a display formula inside a paragraph marks its changed part', () => {
+  const d = renderMarkdownDiff(['A formula: $$\\frac{a}{b} + c$$'], ['A formula: $$\\frac{a}{d} + c$$']);
+  assert.equal(d.head.match(/enclosing f-ins/g)?.length, 1);
+  assert.match(d.head, /<span class="m-ins"><span class="katex-block">/);
+  // No block in the paragraph, which the browser would split.
+  assert.ok(!d.head.includes('<p class="katex-block'));
+  assert.ok(!/<span class="x-(ins|del)"><\/span>/.test(d.head));
+});
+
 test('formula diff: off, or when the formula cannot be marked part by part, the whole formula is marked', () => {
   const whole = renderMarkdownDiff(['Value $x_1 + y$ here.'], ['Value $x_2 + y$ here.'], { formulaParts: false });
   assert.match(whole.head, /<span class="x-ins"><span class="katex">/);
