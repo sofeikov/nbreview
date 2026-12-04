@@ -363,3 +363,23 @@ test('side-by-side Markdown: pairs go to the innermost block, never back up or t
   assert.deepEqual(anchors.map(a => [a.base, a.head]), [[1, 1], [2, 2], [3, 3], [4, 4]]);
   assert.ok(anchors.every(a => !a.baseExtra && !a.headExtra), 'the list around an item is not a block of its own version');
 });
+
+import { lineToY, yToLine } from '../src/core/scrollSync.ts';
+
+test('scroll sync: a line maps to a height between its blocks, and back', () => {
+  const marks = [{ line: 0, top: 100 }, { line: 10, top: 300 }, { line: 12, top: 900 }];
+  assert.equal(lineToY(marks, 0), 100);
+  assert.equal(lineToY(marks, 5), 200);
+  assert.equal(lineToY(marks, 11), 600);
+  // After the last block, the last block's top.
+  assert.equal(lineToY(marks, 40), 900);
+  assert.equal(yToLine(marks, 200), 5);
+  assert.equal(yToLine(marks, 600), 11);
+  assert.equal(yToLine(marks, 50), 0);
+  assert.equal(yToLine(marks, 2000), 12);
+  for (const line of [0, 3, 10, 11.5]) {
+    assert.equal(yToLine(marks, lineToY(marks, line)), line);
+  }
+  assert.equal(lineToY([], 4), 0);
+  assert.equal(yToLine([], 4), 0);
+});

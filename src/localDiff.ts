@@ -33,9 +33,13 @@ export class LocalDiff implements vscode.Disposable {
   private timer?: ReturnType<typeof setTimeout>;
   /** Until this time, a diff tab opens the panel even when auto-open is off: a command asked for it. */
   private forceUntil = 0;
+  /** Until this time, the editor's scroll events come from a scroll that the page asked for. */
+  private editorSyncedUntil = 0;
   /** The page's "Hide noise" switch, for this panel only. */
   private hideNoise = false;
   private viewModel?: Promise<typeof import('./viewModel.ts')>;
+  /** The pair the page last got a model of. */
+  private shown?: Pair;
   private readonly disposables: vscode.Disposable[] = [];
 
   constructor(private readonly ctx: vscode.ExtensionContext) {
@@ -47,6 +51,7 @@ export class LocalDiff implements vscode.Disposable {
         }
       }),
       vscode.workspace.onDidChangeTextDocument(e => this.onDocumentChanged(e.document.uri)),
+      vscode.window.onDidChangeTextEditorVisibleRanges(e => this.onEditorScrolled(e.textEditor)),
       vscode.commands.registerCommand('nbreview.showRenderedDiff', (uri?: vscode.Uri) => this.showForActiveTab(uri)),
       vscode.commands.registerCommand('nbreview.compareWithHead', (uri?: vscode.Uri) => this.compareWithHead(uri)),
       vscode.commands.registerCommand('nbreview.openChange', (...states: unknown[]) => this.openChange(states)),
@@ -151,6 +156,7 @@ export class LocalDiff implements vscode.Disposable {
     panel.onDidDispose(() => {
       this.panel = undefined;
       this.pair = undefined;
+      this.shown = undefined;
       this.ready = false;
     });
     return panel;
@@ -170,6 +176,9 @@ export class LocalDiff implements vscode.Disposable {
         if (this.pair) {
           await this.revealSourceDiff(this.pair);
         }
+        return;
+      case 'scrolledToLine':
+        this.revealInEditor(msg.line);
         return;
       case 'openExternal':
         if (/^https?:\/\//.test(msg.url)) {
@@ -203,6 +212,34 @@ export class LocalDiff implements vscode.Disposable {
     this.timer = setTimeout(() => void this.render(), 300);
   }
 
+  private scrollSync(): boolean {
+    return vscode.workspace.getConfiguration('nbreview').get<boolean>('scrollSync', true);
+  }
+
+  /** The source editor scrolled: the page shows the same line at its top. */
+  private onEditorScrolled(editor: vscode.TextEditor): void {
+    const pair = this.pair;
+    if (!pair || !this.panel || !this.ready || !this.scrollSync() || Date.now() < this.editorSyncedUntil || editor.document.uri.toString() !== pair.modified.toString()) {
+      return;
+    }
+    this.post({ type: 'scrollToLine', line: editor.visibleRanges[0]?.start.line ?? 0 });
+  }
+
+  /** The reader scrolled the page: the source editor shows the same line at its top. */
+  private revealInEditor(line: number): void {
+    const pair = this.pair;
+    if (!pair || !this.scrollSync() || !Number.isFinite(line)) {
+      return;
+    }
+    const target = Math.max(0, Math.floor(line));
+    for (const editor of vscode.window.visibleTextEditors) {
+      if (editor.document.uri.toString() === pair.modified.toString()) {
+        this.editorSyncedUntil = Date.now() + 200;
+        editor.revealRange(new vscode.Range(target, 0, target, 0), vscode.TextEditorRevealType.AtTop);
+      }
+    }
+  }
+
   /** The path of a version in its workspace folder (a Git version has the working-tree file's path). */
   private relativePath(uri: vscode.Uri): string {
     return vscode.workspace.asRelativePath(vscode.Uri.file(uri.fsPath), false);
@@ -228,7 +265,14 @@ export class LocalDiff implements vscode.Disposable {
     }
     const labels = { base: versionLabel(pair.original), head: versionLabel(pair.modified) };
     const model = vm.buildLocalViewModel(this.relativePath(pair.modified), base, head, labels, { hideNoise: this.hideNoise, quarto: { base: baseCtx, head: headCtx } });
+    const first = !this.shown || this.shown.original.toString() !== pair.original.toString() || this.shown.modified.toString() !== pair.modified.toString();
+    this.shown = pair;
     this.post({ type: 'model', model });
+    // A new file starts where its source editor is.
+    const editor = first && vscode.window.visibleTextEditors.find(e => e.document.uri.toString() === pair.modified.toString());
+    if (editor) {
+      this.onEditorScrolled(editor);
+    }
   }
 
   private post(msg: HostMessage): void {

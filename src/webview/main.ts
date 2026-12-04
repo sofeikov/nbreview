@@ -7,6 +7,7 @@ import { identifierAt, type Identifier } from '../core/navigate.ts';
 import { REACTIONS, REACTION_NAMES, type ReactionContent } from '../core/reactions.ts';
 import { showsThread, type CommentFilter } from '../core/commentFilter.ts';
 import { alignAnchors, type AlignBlock } from '../core/align.ts';
+import { lineToY, yToLine, type LineMark } from '../core/scrollSync.ts';
 import { diffPixels, pairImages, type ImagePair } from './imageDiff.ts';
 import { button, h, icon, onThemeChange, restoreSelection, sanitize, saveSelection, timeAgo, type Child } from './dom.ts';
 import { drawDiagrams } from './mermaid.ts';
@@ -2123,6 +2124,58 @@ function jumpThread(dir: 1 | -1): void {
 }
 
 /** Height of the sticky toolbar, which wraps onto two rows in narrow editors. */
+// Scroll sync of a local diff -------------------------------------------------------------------
+// The rendered new version and the source editor beside it show the same part of the file. The
+// top-level blocks of the new version carry their source lines (`data-src`), and a line between
+// two blocks' first lines maps to a height between their tops.
+
+/** The top-level blocks of the new version, with their first source line and their top on the page. */
+function lineMarks(): LineMark[] {
+  const col = app.querySelector<HTMLElement>('.md-col.side-RIGHT');
+  if (!col) {
+    return [];
+  }
+  const marks: LineMark[] = [];
+  for (const el of col.querySelectorAll<HTMLElement>(':scope > [data-src]')) {
+    const line = Number(el.dataset.src!.split('-')[0]);
+    const top = el.getBoundingClientRect().top + window.scrollY;
+    if (Number.isFinite(line) && (!marks.length || line > marks.at(-1)!.line)) {
+      marks.push({ line, top });
+    }
+  }
+  return marks;
+}
+
+/** Until this time, scroll events come from a scroll that the editor asked for. */
+let syncedUntil = 0;
+
+function scrollToLine(line: number): void {
+  const marks = lineMarks();
+  if (!marks.length) {
+    return;
+  }
+  syncedUntil = Date.now() + 200;
+  window.scrollTo(0, line <= 0 ? 0 : Math.max(0, lineToY(marks, line) - toolbarHeight()));
+}
+
+let lineFrame = 0;
+
+/** Tells the extension which line of the new version is at the top, after the reader scrolled. */
+function reportTopLine(): void {
+  lineFrame = 0;
+  const marks = lineMarks();
+  if (!marks.length || Date.now() < syncedUntil) {
+    return;
+  }
+  post({ type: 'scrolledToLine', line: window.scrollY <= 0 ? 0 : yToLine(marks, window.scrollY + toolbarHeight()) });
+}
+
+window.addEventListener('scroll', () => {
+  if (model?.local && !lineFrame) {
+    lineFrame = requestAnimationFrame(reportTopLine);
+  }
+}, { passive: true });
+
 function toolbarHeight(): number {
   return (app.querySelector<HTMLElement>('.toolbar')?.offsetHeight ?? 50) + 10;
 }
@@ -2417,6 +2470,9 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       break;
     case 'toast':
       toast(msg.message);
+      break;
+    case 'scrollToLine':
+      scrollToLine(msg.line);
       break;
     case 'commits':
       // A list from before new commits arrived is left out. After an error the list is asked

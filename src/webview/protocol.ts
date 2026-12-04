@@ -248,6 +248,8 @@ export type HostMessage =
   | { type: 'commits'; head: string; commits: CommitVM[]; error?: string }
   /** A short note, such as where a definition came from. */
   | { type: 'toast'; message: string }
+  /** A local diff: show this line of the new version (0-based) at the top, as the source editor does. */
+  | { type: 'scrollToLine'; line: number }
   /** The text of a script an interactive output loads by URL, or why the extension couldn't get it. */
   | { type: 'outputScript'; url: string; text?: string; error?: string }
   | { type: 'error'; message: string }
@@ -287,4 +289,6 @@ export type WebviewMessage =
   /** The scripts an interactive output of a Quarto build loads by URL: the extension downloads them. */
   | { type: 'outputScripts'; scripts: FrameScript[] }
   /** Copies the pull request's GitHub link to the clipboard. */
-  | { type: 'copyLink'; url: string };
+  | { type: 'copyLink'; url: string }
+  /** A local diff was scrolled by the reader: the line of the new version (0-based, fractional) now at the top. */
+  | { type: 'scrolledToLine'; line: number };
