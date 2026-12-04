@@ -312,7 +312,11 @@ export class LocalDiff implements vscode.Disposable {
         if (top === undefined || top === 0 || bottom >= editor.document.lineCount - 1) {
           return;
         }
-        const next = nextReveal(search, top);
+        let blank = true;
+        for (let l = top + 1; l < target && blank; l++) {
+          blank = editor.document.lineAt(l).isEmptyOrWhitespace;
+        }
+        const next = nextReveal(search, top, blank);
         if (next) {
           reveal(next.line, next.final);
         } else {

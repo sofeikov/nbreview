@@ -423,4 +423,7 @@ test('scroll sync: a reveal is corrected until its target is the top line', () =
       assert.ok(reveals <= 5);
     }
   }
+  // The top line is the end of a paragraph, then a blank line: the target is the first full line.
+  assert.equal(nextReveal({ target: 69, line: 69, steps: 0 }, 67, true), undefined);
+  assert.deepEqual(nextReveal({ target: 69, line: 69, steps: 0 }, 67, false), { line: 71, final: false });
 });

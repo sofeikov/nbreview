@@ -61,10 +61,12 @@ const MAX_STEPS = 3;
 
 /**
  * The next line to reveal after the editor's top line became `top`, or undefined when the search
- * is done. `final` marks a last reveal, which the search does not check.
+ * is done. `final` marks a last reveal, which the search does not check. `blankBetween` says that
+ * the lines between `top` and the target are blank: the top line is then only the end of a wrapped
+ * line above them, and a correction would scroll past the target, so the search stops.
  */
-export function nextReveal(s: RevealSearch, top: number): { line: number; final: boolean } | undefined {
-  if (top === s.target) {
+export function nextReveal(s: RevealSearch, top: number, blankBetween = false): { line: number; final: boolean } | undefined {
+  if (top === s.target || (top < s.target && blankBetween)) {
     return undefined;
   }
   if (top < s.target) {
