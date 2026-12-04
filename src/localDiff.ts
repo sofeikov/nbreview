@@ -268,10 +268,18 @@ export class LocalDiff implements vscode.Disposable {
     const first = !this.shown || this.shown.original.toString() !== pair.original.toString() || this.shown.modified.toString() !== pair.modified.toString();
     this.shown = pair;
     this.post({ type: 'model', model });
-    // A new file starts where its source editor is.
-    const editor = first && vscode.window.visibleTextEditors.find(e => e.document.uri.toString() === pair.modified.toString());
-    if (editor) {
-      this.onEditorScrolled(editor);
+    // A new file starts where its source editor is. A diff editor that has just opened, or come
+    // back to the front, gives the cursor's place or its old one at first and sends no event when
+    // it settles, so its place is read again a little later.
+    if (first) {
+      for (const ms of [0, 150, 500]) {
+        setTimeout(() => {
+          const editor = this.pair === pair && vscode.window.visibleTextEditors.find(e => e.document.uri.toString() === pair.modified.toString());
+          if (editor) {
+            this.onEditorScrolled(editor);
+          }
+        }, ms);
+      }
     }
   }
 

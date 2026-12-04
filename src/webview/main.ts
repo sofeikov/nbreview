@@ -2123,7 +2123,6 @@ function jumpThread(dir: 1 | -1): void {
   reveal(all[threadCursor]);
 }
 
-/** Height of the sticky toolbar, which wraps onto two rows in narrow editors. */
 // Scroll sync of a local diff -------------------------------------------------------------------
 // The rendered new version and the source editor beside it show the same part of the file. The
 // top-level blocks of the new version carry their source lines (`data-src`), and a line between
@@ -2176,6 +2175,7 @@ window.addEventListener('scroll', () => {
   }
 }, { passive: true });
 
+/** Height of the sticky toolbar, which wraps onto two rows in narrow editors. */
 function toolbarHeight(): number {
   return (app.querySelector<HTMLElement>('.toolbar')?.offsetHeight ?? 50) + 10;
 }
