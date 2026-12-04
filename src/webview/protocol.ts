@@ -11,7 +11,13 @@ export type { Finding, PrCommit, RangeChoice };
 export type Side = 'LEFT' | 'RIGHT';
 
 export interface ViewModel {
-  pr: { number: number; title: string; url: string };
+  /** The pull request the file is part of; undefined on a local diff. */
+  pr?: { number: number; title: string; url: string };
+  /**
+   * Set on a local diff: two versions of a file in the workspace, such as `HEAD` and the working
+   * tree, named by `base` and `head`. It has no pull request, so it takes no comments.
+   */
+  local?: { base: string; head: string };
   path: string;
   /** A notebook, or any other changed file shown as one cell. */
   kind: 'notebook' | 'file';

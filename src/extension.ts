@@ -5,6 +5,7 @@ import { ReviewSession } from './session.ts';
 import { ReviewState } from './state.ts';
 import { TextReview } from './textReview.ts';
 import { VisualReview } from './visualReview.ts';
+import { LocalDiff } from './localDiff.ts';
 import { OverviewPage } from './overview.ts';
 import { landingPath } from './core/stack.ts';
 import { FilesTree, fileFilter, fileLayout, onDidChangeFileFilter, setFileFilter, initFileLayout, nodePath, nodePaths, nodeTarget, onDidChangeFileLayout, pendingInOrder, reviewOrder, setFileLayout, type Node } from './tree.ts';
@@ -26,6 +27,8 @@ let prList: PrList;
 
 export function activate(context: vscode.ExtensionContext): void {
   ctx = context;
+  // The extension starts with VS Code for this: a diff of a Markdown file opens its rendered diff.
+  context.subscriptions.push(new LocalDiff(context));
   log = vscode.window.createOutputChannel('Notebook Review');
   state = new ReviewState(context);
   text = new TextReview(state, context);
@@ -195,11 +198,18 @@ export function activate(context: vscode.ExtensionContext): void {
   refreshIfStale();
   watchBranch(context);
 
-  // Pick up where the reviewer left off after a reload.
-  const active = ctx.globalState.get<string>('activePr');
-  if (active) {
-    state.restoring = openPr(active, false).catch(e => log.appendLine(`Couldn't reopen ${active}: ${e}`));
-  }
+  // Pick up where the reviewer left off after a reload, once they look at a review: the extension
+  // starts with every window, and a window that isn't used for a review shouldn't call GitHub.
+  // The pull request is read when it loads: one opened or closed since then wins.
+  state.restoreWith(async () => {
+    const active = ctx.globalState.get<string>('activePr');
+    if (active && !state.session) {
+      await openPr(active, false).catch(e => log.appendLine(`Couldn't reopen ${active}: ${e}`));
+    }
+  });
+  const restoreIfShown = () => (treeView.visible || prsView.visible) && state.restoring;
+  context.subscriptions.push(treeView.onDidChangeVisibility(restoreIfShown), prsView.onDidChangeVisibility(restoreIfShown));
+  restoreIfShown();
 }
 
 export function deactivate(): void {}

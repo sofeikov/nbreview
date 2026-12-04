@@ -7,7 +7,8 @@ import { diffCells, diffLines, notebookChanges, onlyWhitespaceDiffers } from '..
 import { anchorForDocLines, buildReviewDoc, docLineForSource, docLinesForAnchor } from '../src/core/reviewDoc.ts';
 import { parsePatch } from '../src/core/patch.ts';
 import { highlightLines, renderMarkdownCell } from '../src/render.ts';
-import { buildFileThreads, buildFileViewModel, buildImageViewModel, buildThreads, buildViewModel, fileLanguage } from '../src/viewModel.ts';
+import { buildFileThreads, buildFileViewModel, buildImageViewModel, buildLocalViewModel, buildThreads, buildViewModel, fileLanguage } from '../src/viewModel.ts';
+import { versionName } from '../src/paths.ts';
 import { planFileComment } from '../src/core/fileComments.ts';
 import { diffPixels, pairImages } from '../src/webview/imageDiff.ts';
 import type { NotebookEntry } from '../src/session.ts';
@@ -454,4 +455,29 @@ test('an added table row has all its cells marked as added', () => {
   const { head } = renderMarkdownDiff(['| A | B |', '|---|---|', '| 1 | 2 |'], ['| A | B |', '|---|---|', '| 1 | 2 |', '| 3 | 4 |']);
   assert.match(head, /<tr data-src="2-2">\s*<td>1<\/td>/, 'the unchanged row stays plain');
   assert.match(head, /<tr data-src="3-3">\s*<td class="md-added">3<\/td>\s*<td class="md-added">4<\/td>/, 'the new row is marked in every cell');
+});
+
+test('local diff: a Markdown file renders with its versions named, and no pull request', () => {
+  const vm = buildLocalViewModel('docs/guide.md', '# Guide\n\nOld text.\n', '# Guide\n\nNew text.\n', { base: 'HEAD', head: 'Working tree' });
+  assert.equal(vm.pr, undefined);
+  assert.deepEqual(vm.local, { base: 'HEAD', head: 'Working tree' });
+  assert.equal(vm.path, 'docs/guide.md');
+  assert.equal(vm.cells.length, 1);
+  assert.equal(vm.cells[0].status, 'modified');
+  assert.match(vm.cells[0].baseHtml!, /Old/);
+  assert.match(vm.cells[0].headHtml!, /New/);
+  assert.equal(vm.stats.additions, 1);
+  assert.equal(vm.stats.deletions, 1);
+  // A version with no file: the other one is added.
+  assert.equal(buildLocalViewModel('a.md', undefined, 'x\n', { base: 'HEAD', head: 'Working tree' }).cells[0].status, 'added');
+});
+
+test('local diff: versions are named from their URIs', () => {
+  assert.equal(versionName('file', ''), 'Working tree');
+  assert.equal(versionName('git', JSON.stringify({ path: '/r/a.md', ref: 'HEAD' })), 'HEAD');
+  assert.equal(versionName('git', JSON.stringify({ path: '/r/a.md', ref: '~' })), 'Index');
+  assert.equal(versionName('git', JSON.stringify({ path: '/r/a.md', ref: '' })), 'Index');
+  assert.equal(versionName('git', JSON.stringify({ path: '/r/a.md', ref: '0123456789abcdef0123456789abcdef01234567' })), '0123456');
+  assert.equal(versionName('git', 'not json'), 'Git');
+  assert.equal(versionName('vscode-userdata', ''), 'vscode-userdata');
 });

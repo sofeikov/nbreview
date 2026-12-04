@@ -2,7 +2,7 @@
   "name": "nbreview",
   "displayName": "Notebook Review for GitHub Pull Requests (Jupyter .ipynb)",
   "description": "Review Jupyter notebooks (.ipynb) in GitHub pull requests inside VS Code: rendered cell-by-cell diffs of code, Markdown, LaTeX and outputs, with line comments on any cell that post to GitHub as a normal PR review.",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "publisher": "KonstantinSofeikov",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -56,7 +56,8 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onWebviewPanel:nbreview.visual",
-    "onWebviewPanel:nbreview.overview"
+    "onWebviewPanel:nbreview.overview",
+    "onStartupFinished"
   ],
   "contributes": {
     "viewsContainers": {
@@ -345,6 +346,22 @@
         "title": "Back (Go to Definition)",
         "category": "Notebook Review",
         "icon": "$(arrow-left)"
+      },
+      {
+        "command": "nbreview.showRenderedDiff",
+        "title": "Show Rendered Diff",
+        "category": "Notebook Review",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "nbreview.compareWithHead",
+        "title": "Rendered Diff with HEAD",
+        "category": "Notebook Review"
+      },
+      {
+        "command": "nbreview.openChange",
+        "title": "Open Changes with Rendered Diff",
+        "category": "Notebook Review"
       }
     ],
     "menus": {
@@ -532,6 +549,11 @@
           "command": "nbreview.submitReview",
           "when": "nbreview.active && resourceScheme =~ /^nbreview(-raw)?$/",
           "group": "navigation@4"
+        },
+        {
+          "command": "nbreview.showRenderedDiff",
+          "when": "isInDiffEditor && resourceScheme != nbreview && resourceScheme != nbreview-raw && resourceExtname =~ /^\\.(md|markdown|qmd)$/i",
+          "group": "navigation"
         }
       ],
       "comments/commentThread/context": [
@@ -634,6 +656,10 @@
         {
           "command": "nbreview.toggleViewed",
           "when": "false"
+        },
+        {
+          "command": "nbreview.openChange",
+          "when": "false"
         }
       ],
       "comments/commentThread/title": [
@@ -676,6 +702,27 @@
         {
           "command": "nbreview.showUnresolvedComments",
           "group": "filter@2"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "nbreview.compareWithHead",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(md|markdown|qmd)$/i",
+          "group": "nbreview"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "nbreview.compareWithHead",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(md|markdown|qmd)$/i",
+          "group": "3_compare"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "nbreview.openChange",
+          "when": "scmProvider == git && resourceExtname =~ /^\\.(md|markdown|qmd)$/i",
+          "group": "navigation"
         }
       ]
     },
@@ -770,6 +817,11 @@
           "type": "boolean",
           "default": false,
           "description": "In nbdev repositories: when you mark a notebook as viewed, also mark the Python modules nbdev generated from it."
+        },
+        "nbreview.autoOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "When a diff editor of a Markdown or Quarto file opens (for example from the Source Control view), open its rendered diff next to it."
         }
       }
     },

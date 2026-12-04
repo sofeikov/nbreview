@@ -106,3 +106,28 @@ export function pathFromPageTitle(title: string, pr: number, files: { path: stri
   const matches = files.filter(f => pageTitle(f.path, f.notebook, pr) === title);
   return matches.length === 1 ? matches[0].path : undefined;
 }
+
+/**
+ * A short name of a version in a local diff, from its URI's scheme and query: `Working tree` for
+ * a file, and for a version of the built-in Git extension its ref (`HEAD`, `Index`, a short commit).
+ */
+export function versionName(scheme: string, query: string): string {
+  if (scheme === 'file') {
+    return 'Working tree';
+  }
+  if (scheme !== 'git') {
+    return scheme;
+  }
+  try {
+    const { ref } = JSON.parse(query) as { ref?: unknown };
+    if (typeof ref !== 'string') {
+      return 'Git';
+    }
+    if (ref === '' || ref === '~') {
+      return 'Index';
+    }
+    return /^[0-9a-f]{40}$/i.test(ref) ? ref.slice(0, 7) : ref;
+  } catch {
+    return 'Git';
+  }
+}

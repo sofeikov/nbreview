@@ -158,6 +158,7 @@ function render(): void {
 
 function renderToolbar(m: ViewModel): HTMLElement {
   const slash = m.path.lastIndexOf('/');
+  const pr = m.pr;
   const linesTitle = m.range
     ? `Source lines changed ${m.range.describe}.`
     : m.kind === 'notebook'
@@ -183,9 +184,10 @@ function renderToolbar(m: ViewModel): HTMLElement {
       icon(m.kind === 'file' ? 'file' : 'notebook'),
       h('span', { class: 'dir', text: slash >= 0 ? m.path.slice(0, slash + 1) : '' }),
       h('span', { class: 'file', text: m.path.slice(slash + 1) }),
-      button(`#${m.pr.number}`, () => post({ type: 'openOverview' }), { class: 'pr', title: `${m.pr.title}: show the overview (status, description and conversation)` }),
-      panel.stack && stack.stepper(panel.stack),
-      button(icon('copy'), () => post({ type: 'copyLink', url: m.pr.url }), { class: 'icon-btn', title: 'Copy the link to this pull request' }),
+      pr && button(`#${pr.number}`, () => post({ type: 'openOverview' }), { class: 'pr', title: `${pr.title}: show the overview (status, description and conversation)` }),
+      pr && panel.stack && stack.stepper(panel.stack),
+      pr && button(icon('copy'), () => post({ type: 'copyLink', url: pr.url }), { class: 'icon-btn', title: 'Copy the link to this pull request' }),
+      m.local && h('span', { class: 'versions', text: `${m.local.base} ↔ ${m.local.head}` }),
       ...chips,
       h('span', { class: 'summary', text: (m.kind === 'file' ? fileSummary(m) : describe.join(' · ') || 'no cell changes') + (m.range ? ` ${m.range.describe}` : '') }),
     ),
@@ -210,11 +212,11 @@ function renderToolbar(m: ViewModel): HTMLElement {
         button(icon('arrow-down'), () => jump(1), { title: 'Next change (n)' })),
       commentControls(),
       button([icon('diff'), 'Text diff'], () => post({ type: 'openTextDiff' }), { class: 'ghost', title: 'Open the line-by-line text diff' }),
-      button([icon('arrow-right'), 'Next file'], () => post({ type: 'nextFile' }), { class: 'ghost', title: 'Open the next file not marked viewed' }),
-      h('label', { class: 'viewed', title: 'Mark this notebook as viewed on GitHub' },
+      pr && button([icon('arrow-right'), 'Next file'], () => post({ type: 'nextFile' }), { class: 'ghost', title: 'Open the next file not marked viewed' }),
+      pr && h('label', { class: 'viewed', title: 'Mark this notebook as viewed on GitHub' },
         h('input', { type: 'checkbox', checked: panel.viewed, onchange: (e: Event) => post({ type: 'setViewed', viewed: (e.target as HTMLInputElement).checked }) }),
         'Viewed'),
-      h('div', { class: 'submit-wrap' },
+      pr && h('div', { class: 'submit-wrap' },
         button(
           h('span', {}, 'Submit review', panel.pending ? h('span', { class: 'count', text: String(panel.pending) }) : null, icon('chevron-down')),
           () => { submitBox.open = !submitBox.open; render(); if (submitBox.open) { focus('submit-summary'); } },
@@ -448,7 +450,7 @@ function renderFilterBox(): HTMLElement {
  * commit (since the last review, or a range of commits), and nowhere when the new side is.
  */
 function commentable(side: Side): boolean {
-  return !model?.range?.readOnly && !(model?.range && side === 'LEFT');
+  return !!model?.pr && !model.range?.readOnly && !(model.range && side === 'LEFT');
 }
 
 // Range picker -----------------------------------------------------------------------------------
@@ -1065,7 +1067,7 @@ function renderMarkdown(c: CellVM): HTMLElement {
   for (const s of sides) {
     const col = h('div', { class: `md-col side-${s.side} ${c.status}`, html: s.html });
     if (sides.length === 2) {
-      col.prepend(h('div', { class: 'col-label', text: s.side === 'LEFT' ? 'Before' : 'After' }));
+      col.prepend(h('div', { class: 'col-label', text: sideLabel(s.side) }));
     }
     decorateBlocks(col, c, s.side, s.cellId);
     wrap.append(col);
@@ -1078,6 +1080,11 @@ function renderMarkdown(c: CellVM): HTMLElement {
     alignColumns(wrap, cols[0], cols[1], c.mdPairs);
   }
   return wrap;
+}
+
+/** A column's heading: Before and After, or on a local diff the names of its versions ("HEAD", "Working tree"). */
+function sideLabel(side: Side): string {
+  return model?.local ? model.local[side === 'LEFT' ? 'base' : 'head'] : side === 'LEFT' ? 'Before' : 'After';
 }
 
 // Side-by-side Markdown: blocks that are in both versions start level ------------------------
@@ -2363,12 +2370,19 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     case 'outputScript':
       scriptReply(msg.url, { text: msg.text, error: msg.error });
       break;
-    case 'model':
+    case 'model': {
+      // A local diff's panel follows the active diff editor: another file starts at its top.
+      const other = !!model && model.path !== msg.model.path;
       model = msg.model;
+      document.body.dataset.path = model.path;
       render();
+      if (other) {
+        window.scrollTo(0, 0);
+      }
       showSpot();
       showThread();
       break;
+    }
     case 'goTo':
       spot = { at: msg.spot, pending: true };
       showSpot();

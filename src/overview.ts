@@ -3,6 +3,7 @@
 // box that merges it. It also keeps the short status the Review panel shows on the pull
 // request's row.
 import * as vscode from 'vscode';
+import { shownWebviewTab } from './tabs.ts';
 import type { ReviewState } from './state.ts';
 import type { VisualReview } from './visualReview.ts';
 import type { GhOverview } from './github.ts';
@@ -145,6 +146,10 @@ export class OverviewPage implements vscode.Disposable {
    * opened again in its place.
    */
   private async replaceStaleTab(): Promise<void> {
+    // Without such a tab there is nothing to do, and no reason to load the pull request.
+    if (!shownWebviewTab('nbreview.overview')) {
+      return;
+    }
     await this.state.restoring;
     if (!this.state.session) {
       return;

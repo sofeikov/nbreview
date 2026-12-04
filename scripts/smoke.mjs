@@ -60,9 +60,12 @@ const RUN = [
   { command: 'nbreview.discardReview' },
   { command: 'nbreview.close' },
   { command: 'nbreview.back' },
+  { command: 'nbreview.showRenderedDiff' },
+  { command: 'nbreview.compareWithHead' },
 ];
 // Commands that can't run here, and why. A new command must go in one of the two lists.
 const SKIP = {
+  'nbreview.openChange': 'needs a file of the Source Control view',
   'nbreview.openPr': 'asks GitHub for pull requests and waits in a picker',
   'nbreview.refreshPrs': 'asks GitHub, and may ask to sign in',
   'nbreview.signIn': 'asks to sign in to GitHub',

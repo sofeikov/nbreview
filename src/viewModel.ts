@@ -136,7 +136,7 @@ export function buildFileViewModel(
   file: PrFile,
   base: string | undefined,
   head: string | undefined,
-  pr: { number: number; title: string; url: string },
+  pr: { number: number; title: string; url: string } | undefined,
   range?: PageRange,
   options: { hideNoise?: boolean; quarto?: { base?: QuartoContext; head?: QuartoContext } } = {},
 ): ViewModel {
@@ -165,6 +165,23 @@ export function buildFileViewModel(
     hideNoise: !!options.hideNoise,
     quarto: options.quarto,
   });
+}
+
+/**
+ * The page's data for a local diff: two versions of a Markdown or Quarto file in the workspace,
+ * such as `HEAD` and the working tree, named by `labels`. It has no pull request and no threads.
+ * `base` or `head` is undefined when that version has no file.
+ */
+export function buildLocalViewModel(
+  path: string,
+  base: string | undefined,
+  head: string | undefined,
+  labels: { base: string; head: string },
+  options: { hideNoise?: boolean; quarto?: { base?: QuartoContext; head?: QuartoContext } } = {},
+): ViewModel {
+  const status = base === undefined ? 'added' : head === undefined ? 'removed' : 'modified';
+  const file: PrFile = { filename: path, status, additions: 0, deletions: 0 };
+  return { ...buildFileViewModel(file, base, head, undefined, undefined, options), local: labels };
 }
 
 /**
@@ -238,7 +255,7 @@ function modelFromCells(args: {
   baseCells: NbCell[];
   headCells: NbCell[];
   file: PrFile;
-  pr: { number: number; title: string; url: string };
+  pr: { number: number; title: string; url: string } | undefined;
   range?: PageRange;
   hideNoise: boolean;
   /** For a Quarto file: what each version takes from its project (see loadQuartoContext). */
@@ -290,7 +307,7 @@ function modelFromCells(args: {
   // Source lines, not the JSON lines GitHub counts, which for a notebook are mostly outputs and metadata.
   const lines = (op: 'add' | 'del') => cells.reduce((n, c) => n + (c.sourceChanged ? c.ops.filter(o => o.op === op).length : 0), 0);
   return {
-    pr: args.pr,
+    ...(args.pr ? { pr: args.pr } : {}),
     path: args.path,
     kind: args.kind,
     ...(args.kind === 'file' ? { language } : {}),

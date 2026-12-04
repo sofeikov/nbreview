@@ -60,8 +60,20 @@ export interface ChangeEvent {
 
 export class ReviewState {
   session?: ReviewSession;
-  /** Settles once the PR that was open before a reload has been loaded again (or failed to). */
-  restoring: Promise<unknown> = Promise.resolve();
+  private restorer?: () => Promise<unknown>;
+  private restored?: Promise<unknown>;
+  /**
+   * Settles once the PR that was open before a reload has been loaded again (or failed to). The
+   * first read starts loading it.
+   */
+  get restoring(): Promise<unknown> {
+    return (this.restored ??= this.restorer?.() ?? Promise.resolve());
+  }
+
+  /** Sets how the PR open before a reload is loaded again; nothing loads it until `restoring` is read. */
+  restoreWith(load: () => Promise<unknown>): void {
+    this.restorer = load;
+  }
   private readonly changed = new vscode.EventEmitter<ChangeEvent>();
   readonly onDidChange = this.changed.event;
 

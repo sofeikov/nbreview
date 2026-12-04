@@ -14,6 +14,8 @@ import { OutputScripts } from './outputScripts.ts';
 import { resolveRange, type RangeChoice, type ResolvedRange } from './core/range.ts';
 import { Navigator, type LocalRepo } from './navigation.ts';
 import { pageTitle, pathFromPageTitle } from './paths.ts';
+import { shownWebviewTab } from './tabs.ts';
+import { reviewPageHtml } from './pageHtml.ts';
 import { showIfGitHubDown } from './notify.ts';
 import { currentStack, pendingInOrder } from './tree.ts';
 
@@ -173,6 +175,10 @@ export class VisualReview implements vscode.Disposable {
    * closed and its file opened again in its place.
    */
   private async replaceStaleTabs(): Promise<void> {
+    // Without such a tab there is nothing to do, and no reason to load the pull request.
+    if (!shownWebviewTab('nbreview.visual')) {
+      return;
+    }
     await this.state.restoring;
     const s = this.state.session;
     if (!s) {
@@ -220,7 +226,7 @@ export class VisualReview implements vscode.Disposable {
   private adopt(panel: vscode.WebviewPanel, nbPath: string, revealCellId?: string, goTo?: PageSpot, thread?: string): void {
     panel.title = this.title(nbPath);
     panel.iconPath = vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'icon.svg');
-    panel.webview.html = this.html(panel.webview, this.dist(), nbPath);
+    panel.webview.html = reviewPageHtml(panel.webview, this.dist(), nbPath);
     this.panels.set(nbPath, panel);
     let pendingReveal = revealCellId;
     let pendingGoTo = goTo;
@@ -787,44 +793,11 @@ export class VisualReview implements vscode.Disposable {
   private post(panel: vscode.WebviewPanel, msg: HostMessage): void {
     void panel.webview.postMessage(msg);
   }
-
-  private html(webview: vscode.Webview, dist: vscode.Uri, nbPath: string): string {
-    const nonce = Array.from({ length: 32 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
-    const uri = (...p: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(dist, ...p)).toString();
-    const csp = [
-      `default-src 'none'`,
-      `img-src ${webview.cspSource} https: data:`,
-      `style-src ${webview.cspSource} 'unsafe-inline'`,
-      `font-src ${webview.cspSource}`,
-      `script-src 'nonce-${nonce}'`,
-      // The page fetches Mermaid's script itself (see webview/mermaid.ts).
-      `connect-src ${webview.cspSource}`,
-    ].join('; ');
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="${csp}">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="stylesheet" href="${uri('katex', 'katex.min.css')}">
-<link rel="stylesheet" href="${uri('webview.css')}">
-<link rel="stylesheet" href="${uri('stack.css')}">
-</head>
-<body data-path="${escapeAttr(nbPath)}" data-mermaid="${uri('mermaid.js')}">
-<div id="app"><div class="loading">Loading…</div></div>
-<script nonce="${nonce}" src="${uri('webview.js')}"></script>
-</body>
-</html>`;
-  }
 }
 
 /** A Quarto document, by its name. */
 function isQuarto(path: string): boolean {
   return /\.qmd$/i.test(path);
-}
-
-function escapeAttr(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
 /**
