@@ -38,3 +38,54 @@ export function yToLine(marks: LineMark[], y: number): number {
   const b = marks[i + 1];
   return b && y > a.top ? a.line + (b.line - a.line) * Math.min(1, (y - a.top) / (b.top - a.top)) : a.line;
 }
+
+/**
+ * The search for the line to reveal so that `target` is the editor's top line. VS Code keeps some
+ * rows above a revealed line (sticky scroll, `cursorSurroundingLines`), and wrapped lines make the
+ * number of lines in those rows vary, so the search reveals, reads the top line and tries again.
+ * The editor's top line never decreases as the revealed line increases.
+ */
+export interface RevealSearch {
+  target: number;
+  /** The line revealed last. */
+  line: number;
+  /** The highest revealed line known to keep `target` in view (top line at or above it). */
+  below?: number;
+  /** The lowest revealed line known to scroll past `target`. */
+  above?: number;
+  steps: number;
+}
+
+/** At most this many corrections follow the first reveal. */
+const MAX_STEPS = 3;
+
+/**
+ * The next line to reveal after the editor's top line became `top`, or undefined when the search
+ * is done. `final` marks a last reveal, which the search does not check.
+ */
+export function nextReveal(s: RevealSearch, top: number): { line: number; final: boolean } | undefined {
+  if (top === s.target) {
+    return undefined;
+  }
+  if (top < s.target) {
+    s.below = Math.max(s.below ?? s.line, s.line);
+  } else {
+    s.above = Math.min(s.above ?? s.line, s.line);
+  }
+  const safe = s.below ?? s.target;
+  let line = s.line + s.target - top;
+  if (s.above !== undefined) {
+    line = Math.min(line, s.above - 1);
+  }
+  if (s.below !== undefined) {
+    line = Math.max(line, s.below + 1);
+  }
+  s.steps++;
+  const open = s.above === undefined || (s.below ?? s.target - 1) + 1 < s.above;
+  if (!open || line === s.line || (s.above !== undefined && line >= s.above) || s.steps > MAX_STEPS) {
+    // Out of room or of steps: end on the best line that keeps the target in view.
+    return top > s.target && safe !== s.line ? { line: safe, final: true } : undefined;
+  }
+  s.line = line;
+  return { line, final: false };
+}

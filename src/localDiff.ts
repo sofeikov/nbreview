@@ -6,6 +6,7 @@
 import * as vscode from 'vscode';
 import { reviewPageHtml } from './pageHtml.ts';
 import { versionName } from './paths.ts';
+import { nextReveal, type RevealSearch } from './core/scrollSync.ts';
 import type { HostMessage, WebviewMessage } from './webview/protocol.ts';
 
 /** The files the local diff renders. */
@@ -38,7 +39,7 @@ export class LocalDiff implements vscode.Disposable {
   private forceUntil = 0;
   /** Until this time, the editor's scroll events come from a scroll that the page asked for. */
   private editorSyncedUntil = 0;
-  /** The lines the editor keeps above a revealed line (see `revealAt`). */
+  /** The lines below its target that the last reveal ended on (see `revealAt`). */
   private revealSlack = 0;
   private slackTimer?: ReturnType<typeof setTimeout>;
   /** The page's "Hide noise" switch, for this panel only. */
@@ -282,35 +283,44 @@ export class LocalDiff implements vscode.Disposable {
     const target = Math.max(0, Math.floor(line));
     for (const editor of vscode.window.visibleTextEditors) {
       if (editor.document.uri.toString() === pair.modified.toString()) {
-        this.revealAt(editor, target, true);
+        this.revealAt(editor, target);
       }
     }
   }
 
   /**
-   * Puts a line at the top of an editor. The editor keeps some lines above a revealed line (for
-   * sticky scroll and `cursorSurroundingLines`), so the first reveal measures how many, and the
-   * line goes that much lower from then on.
+   * Puts a line at the top of an editor. The editor keeps some rows above a revealed line, so the
+   * reveal is checked and corrected (`nextReveal`). It starts from the correction the last one
+   * ended on, which is usually right.
    */
-  private revealAt(editor: vscode.TextEditor, target: number, measure: boolean): void {
-    this.editorSyncedUntil = Date.now() + 200;
-    const line = Math.min(target + this.revealSlack, editor.document.lineCount - 1);
-    editor.revealRange(new vscode.Range(line, 0, line, 0), vscode.TextEditorRevealType.AtTop);
-    if (!measure) {
-      return;
-    }
+  private revealAt(editor: vscode.TextEditor, target: number): void {
     clearTimeout(this.slackTimer);
-    this.slackTimer = setTimeout(() => {
-      const ranges = editor.visibleRanges;
-      const top = ranges[0]?.start.line;
-      const bottom = ranges[ranges.length - 1]?.end.line ?? 0;
-      // At the start or the end of the file the editor can't scroll further, which says nothing.
-      if (top === undefined || top === target || top === 0 || bottom >= editor.document.lineCount - 1) {
+    const search: RevealSearch = { target, line: target + this.revealSlack, steps: 0 };
+    const reveal = (line: number, final: boolean) => {
+      this.editorSyncedUntil = Date.now() + 200;
+      const at = Math.max(0, Math.min(line, editor.document.lineCount - 1));
+      editor.revealRange(new vscode.Range(at, 0, at, 0), vscode.TextEditorRevealType.AtTop);
+      if (final) {
+        this.revealSlack = line - target;
         return;
       }
-      this.revealSlack = Math.max(0, this.revealSlack + target - top);
-      this.revealAt(editor, target, false);
-    }, 100);
+      this.slackTimer = setTimeout(() => {
+        const ranges = editor.visibleRanges;
+        const top = ranges[0]?.start.line;
+        const bottom = ranges[ranges.length - 1]?.end.line ?? 0;
+        // At the start or the end of the file the editor can't scroll further, which says nothing.
+        if (top === undefined || top === 0 || bottom >= editor.document.lineCount - 1) {
+          return;
+        }
+        const next = nextReveal(search, top);
+        if (next) {
+          reveal(next.line, next.final);
+        } else {
+          this.revealSlack = (top > target ? search.below ?? target : search.line) - target;
+        }
+      }, 100);
+    };
+    reveal(search.line, false);
   }
 
   /** The path of a version in its workspace folder (a Git version has the working-tree file's path). */

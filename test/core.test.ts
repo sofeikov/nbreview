@@ -364,7 +364,7 @@ test('side-by-side Markdown: pairs go to the innermost block, never back up or t
   assert.ok(anchors.every(a => !a.baseExtra && !a.headExtra), 'the list around an item is not a block of its own version');
 });
 
-import { lineToY, yToLine } from '../src/core/scrollSync.ts';
+import { lineToY, nextReveal, yToLine, type RevealSearch } from '../src/core/scrollSync.ts';
 
 test('scroll sync: a line maps to a height between its blocks, and back', () => {
   const marks = [{ line: 0, top: 100 }, { line: 10, top: 300 }, { line: 12, top: 900 }];
@@ -382,4 +382,45 @@ test('scroll sync: a line maps to a height between its blocks, and back', () => 
   }
   assert.equal(lineToY([], 4), 0);
   assert.equal(yToLine([], 4), 0);
+});
+
+/**
+ * An editor that keeps `pad` rows above a revealed line; line i takes rows[i] rows. Returns the top
+ * line after the search and the number of reveals.
+ */
+function runReveal(rows: number[], pad: number, target: number, start: number): { top: number; reveals: number } {
+  const first: number[] = [0];
+  rows.forEach(r => first.push(first[first.length - 1] + r));
+  const topOf = (line: number) => {
+    const row = Math.max(0, first[line] - pad);
+    let i = 0;
+    while (first[i + 1] <= row) {
+      i++;
+    }
+    return i;
+  };
+  const s: RevealSearch = { target, line: start, steps: 0 };
+  let top = topOf(start);
+  let reveals = 1;
+  for (let next = nextReveal(s, top); next; next = next.final ? undefined : nextReveal(s, top)) {
+    top = topOf(next.line);
+    reveals++;
+  }
+  return { top, reveals };
+}
+
+test('scroll sync: a reveal is corrected until its target is the top line', () => {
+  const plain = Array<number>(200).fill(1);
+  assert.deepEqual(runReveal(plain, 5, 100, 100), { top: 100, reveals: 2 });
+  assert.deepEqual(runReveal(plain, 5, 100, 105), { top: 100, reveals: 1 }, 'the last correction is right');
+  assert.deepEqual(runReveal(plain, 0, 100, 105), { top: 100, reveals: 2 }, 'too far, then back');
+  // Wrapped paragraphs: every third line takes 4 rows. The target must stay in view.
+  const wrapped = Array.from({ length: 200 }, (_, i) => (i % 3 === 2 ? 4 : 1));
+  for (const target of [60, 61, 62, 63, 100, 150]) {
+    for (const start of [target, target + 2, target + 5, target + 9]) {
+      const { top, reveals } = runReveal(wrapped, 5, target, start);
+      assert.ok(top <= target && top >= target - 1, `target ${target} from ${start}: top ${top}`);
+      assert.ok(reveals <= 5);
+    }
+  }
 });
