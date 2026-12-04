@@ -161,6 +161,15 @@ test('Quarto: cross-references, captions, equations and citations', () => {
   assert.match(text(render(numbered('## A {#sec-a}\n\n@Sec-a, -@sec-a and @sec-none.\n'))), /Section 1, 1 and \?@sec-none\./);
 });
 
+test('Quarto: a heading that opens a callout is its title, not a section', () => {
+  const html = render(numbered('## Intro\n\n::: {.callout-tip}\n## Remember {#x}\nText.\n:::\n\n## Method\n'));
+  assert.match(html, /<div class="callout-title">Remember<\/div>\n<p data-src="8-8">Text\.<\/p>/);
+  assert.doesNotMatch(html, /<h2[^>]*>.*Remember/);
+  assert.match(html, /<span class="secnum">2<\/span> Method/);
+  const titled = render('::: {.callout-tip title="Set"}\n## Kept\n:::\n');
+  assert.match(titled, /callout-title">Set<\/div>\n<h2[^>]*>Kept<\/h2>/, 'a title attribute keeps the heading');
+});
+
 test('Quarto: callouts, divs, code cells, raw blocks and shortcodes', () => {
   const callout = render('::: {.callout-warning title="Careful"}\nText.\n:::\n');
   assert.match(callout, /<div class="qdiv callout callout-warning"><div class="callout-title">Careful<\/div>\n<p data-src="1-1">Text\.<\/p>/);

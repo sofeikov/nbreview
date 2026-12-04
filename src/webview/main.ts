@@ -216,7 +216,7 @@ function renderToolbar(m: ViewModel): HTMLElement {
       commentControls(),
       diff
         ? button([icon('diff'), 'Text diff'], () => post({ type: 'openTextDiff' }), { class: 'ghost', title: 'Open the line-by-line text diff' })
-        : button([icon('go-to-file'), 'Source'], () => post({ type: 'openTextDiff' }), { class: 'ghost', title: 'Show the file in its editor' }),
+        : button([icon('go-to-file'), 'Edit'], () => post({ type: 'openTextDiff' }), { class: 'ghost', title: 'Go to the file in its editor' }),
       pr && button([icon('arrow-right'), 'Next file'], () => post({ type: 'nextFile' }), { class: 'ghost', title: 'Open the next file not marked viewed' }),
       pr && h('label', { class: 'viewed', title: 'Mark this notebook as viewed on GitHub' },
         h('input', { type: 'checkbox', checked: panel.viewed, onchange: (e: Event) => post({ type: 'setViewed', viewed: (e.target as HTMLInputElement).checked }) }),

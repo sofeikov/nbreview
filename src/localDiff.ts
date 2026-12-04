@@ -38,6 +38,9 @@ export class LocalDiff implements vscode.Disposable {
   private forceUntil = 0;
   /** Until this time, the editor's scroll events come from a scroll that the page asked for. */
   private editorSyncedUntil = 0;
+  /** The lines the editor keeps above a revealed line (see `revealAt`). */
+  private revealSlack = 0;
+  private slackTimer?: ReturnType<typeof setTimeout>;
   /** The page's "Hide noise" switch, for this panel only. */
   private hideNoise = false;
   private viewModel?: Promise<typeof import('./viewModel.ts')>;
@@ -77,6 +80,7 @@ export class LocalDiff implements vscode.Disposable {
 
   dispose(): void {
     clearTimeout(this.timer);
+    clearTimeout(this.slackTimer);
     this.panel?.dispose();
     vscode.Disposable.from(...this.disposables).dispose();
   }
@@ -208,7 +212,7 @@ export class LocalDiff implements vscode.Disposable {
         return;
       case 'openTextDiff':
         if (this.pair && this.mode === 'preview') {
-          await vscode.window.showTextDocument(this.pair.modified, { viewColumn: vscode.ViewColumn.Beside });
+          await this.revealSource(this.pair.modified);
         } else if (this.pair) {
           await this.revealSourceDiff(this.pair);
         }
@@ -222,6 +226,14 @@ export class LocalDiff implements vscode.Disposable {
         }
         return;
     }
+  }
+
+  /** Focuses the editor of a previewed file: the one already open, else one in another group than the page's. */
+  private async revealSource(uri: vscode.Uri): Promise<void> {
+    const open = vscode.window.visibleTextEditors.find(e => e.document.uri.toString() === uri.toString() && e.viewColumn !== undefined);
+    const page = this.panel?.viewColumn;
+    const column = open?.viewColumn ?? (page === vscode.ViewColumn.One ? vscode.ViewColumn.Two : vscode.ViewColumn.One);
+    await vscode.window.showTextDocument(uri, { viewColumn: column });
   }
 
   /** Shows the diff editor of a pair: its tab if one is open, else a new one. */
@@ -270,10 +282,35 @@ export class LocalDiff implements vscode.Disposable {
     const target = Math.max(0, Math.floor(line));
     for (const editor of vscode.window.visibleTextEditors) {
       if (editor.document.uri.toString() === pair.modified.toString()) {
-        this.editorSyncedUntil = Date.now() + 200;
-        editor.revealRange(new vscode.Range(target, 0, target, 0), vscode.TextEditorRevealType.AtTop);
+        this.revealAt(editor, target, true);
       }
     }
+  }
+
+  /**
+   * Puts a line at the top of an editor. The editor keeps some lines above a revealed line (for
+   * sticky scroll and `cursorSurroundingLines`), so the first reveal measures how many, and the
+   * line goes that much lower from then on.
+   */
+  private revealAt(editor: vscode.TextEditor, target: number, measure: boolean): void {
+    this.editorSyncedUntil = Date.now() + 200;
+    const line = Math.min(target + this.revealSlack, editor.document.lineCount - 1);
+    editor.revealRange(new vscode.Range(line, 0, line, 0), vscode.TextEditorRevealType.AtTop);
+    if (!measure) {
+      return;
+    }
+    clearTimeout(this.slackTimer);
+    this.slackTimer = setTimeout(() => {
+      const ranges = editor.visibleRanges;
+      const top = ranges[0]?.start.line;
+      const bottom = ranges[ranges.length - 1]?.end.line ?? 0;
+      // At the start or the end of the file the editor can't scroll further, which says nothing.
+      if (top === undefined || top === target || top === 0 || bottom >= editor.document.lineCount - 1) {
+        return;
+      }
+      this.revealSlack = Math.max(0, this.revealSlack + target - top);
+      this.revealAt(editor, target, false);
+    }, 100);
   }
 
   /** The path of a version in its workspace folder (a Git version has the working-tree file's path). */

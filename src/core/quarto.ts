@@ -828,6 +828,8 @@ function blocksRule(s: StateCore): void {
     }
   };
 
+  calloutHeadings(tokens);
+
   // Section numbers start at the highest heading level of the body, as Quarto does.
   let top = 7;
   for (const t of tokens) {
@@ -1552,6 +1554,28 @@ function divRule(s: StateBlock, startLine: number, endLine: number, silent: bool
   s.lineMax = oldMax;
   s.line = close + (found ? 1 : 0);
   return true;
+}
+
+/**
+ * A heading that opens a callout without a `title` is the callout's title, as in Quarto. It is
+ * taken out of the body, so it is not a section and gets no section number.
+ */
+function calloutHeadings(tokens: Token[]): void {
+  for (let i = 0; i < tokens.length - 3; i++) {
+    const tok = tokens[i];
+    const head = tokens[i + 1];
+    const inline = tokens[i + 2];
+    if (tok.type !== 'quarto_div_open' || head.type !== 'heading_open' || inline.type !== 'inline') {
+      continue;
+    }
+    const attrs = (tok.meta as { attrs: Attrs }).attrs;
+    if (divKind(tok).kind !== 'callout' || attrs.values.title !== undefined) {
+      continue;
+    }
+    const m = TRAILING_ATTRS.exec(inline.content);
+    attrs.values.title = (m ? inline.content.slice(0, m.index) : inline.content).trim();
+    tokens.splice(i + 1, 3);
+  }
 }
 
 /** How a fenced div shows: a callout box, the generated reference list, or only its content. */

@@ -201,6 +201,8 @@ The core does not use the VS Code API and is in `src/core/`:
 
 ### 0.43.0
 - **Quarto preview.** A `.qmd` editor gets a preview button in its title bar, and `Ctrl+K V` (`Cmd+K V` on macOS), like a Markdown editor. The preview shows the rendered file next to its editor, with numbered sections, cross-references, citations, callouts and code cells. It updates while you type, scrolls with the editor and follows the active `.qmd` editor.
+- **Quarto callouts:** a heading that opens a callout is the callout's title, as in Quarto. It is not a section and gets no section number.
+- **Scroll sync:** a scroll of the rendered page puts the same line at the top of the editor also when sticky scroll is on.
 
 ### 0.42.0
 - **The local rendered diff scrolls with the source diff.** Scroll the source diff editor, and the rendered diff shows the same part of the file at its top; scroll the rendered diff, and the editor follows. A file opened in the panel starts where its editor is. Setting `nbreview.scrollSync` turns this off.
