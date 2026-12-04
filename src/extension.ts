@@ -6,6 +6,7 @@ import { ReviewState } from './state.ts';
 import { TextReview } from './textReview.ts';
 import { VisualReview } from './visualReview.ts';
 import { LocalDiff } from './localDiff.ts';
+import { LocalQuartoBuilds } from './localBuild.ts';
 import { OverviewPage } from './overview.ts';
 import { landingPath } from './core/stack.ts';
 import { FilesTree, fileFilter, fileLayout, onDidChangeFileFilter, setFileFilter, initFileLayout, nodePath, nodePaths, nodeTarget, onDidChangeFileLayout, pendingInOrder, reviewOrder, setFileLayout, type Node } from './tree.ts';
@@ -28,7 +29,8 @@ let prList: PrList;
 export function activate(context: vscode.ExtensionContext): void {
   ctx = context;
   // The extension starts with VS Code for this: a diff of a Markdown file opens its rendered diff.
-  context.subscriptions.push(new LocalDiff(context, 'diff'), new LocalDiff(context, 'preview'));
+  const localBuilds = new LocalQuartoBuilds(context.globalStorageUri.fsPath);
+  context.subscriptions.push(localBuilds, new LocalDiff(context, 'diff', localBuilds), new LocalDiff(context, 'preview', localBuilds));
   log = vscode.window.createOutputChannel('Notebook Review');
   state = new ReviewState(context);
   text = new TextReview(state, context);

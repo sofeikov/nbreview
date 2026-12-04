@@ -203,15 +203,16 @@ export function splitCommand(text: string): string[] {
  * leave it out. A project whose extras conflict can't have them all; the build then runs again
  * without (see extrasConflict). The kept notebook is what the build is for: `gfm` is the cheapest
  * format to write, and needs none of the project's format extensions. Without Quarto's kernel
- * daemon, which would stay alive for minutes after the build, out of reach of a cancel. And
- * without `--output-dir`: Quarto refuses it for a file it doesn't count as part of a project, and
- * the checkout is thrown away anyway.
+ * daemon, which would stay alive for minutes after the build, out of reach of a cancel. With
+ * `freeze` off, so a project that freezes its computations still runs them and keeps a notebook.
+ * `outDir` sends Quarto's output out of a working tree; a checkout that is thrown away needs none,
+ * and Quarto refuses it for a file it doesn't count as part of a project.
  */
-export function quartoCommand(setting: string, file: string, uvProject: boolean, allExtras = true): string[] {
+export function quartoCommand(setting: string, file: string, uvProject: boolean, outDir?: string, allExtras = true): string[] {
   const words = splitCommand(setting);
   const uv = ['uv', 'run', ...(allExtras ? ['--all-extras'] : []), 'quarto', 'render'];
   const start = words.length ? words : uvProject ? uv : ['quarto', 'render'];
-  return [...start, file, '--to', 'gfm', '-M', 'keep-ipynb:true', '--no-execute-daemon'];
+  return [...start, file, '--to', 'gfm', '-M', 'keep-ipynb:true', '-M', 'freeze:false', '--no-execute-daemon', ...(outDir ? ['--output-dir', outDir] : [])];
 }
 
 /** Whether uv refused to run because the project declares some of its extras in conflict, so `--all-extras` can't be met. */

@@ -229,10 +229,11 @@ test('the build command: Quarto as installed, through uv for a uv project, or th
   assert.equal(failureLine(cellRun + '\u001b[0;31m---------------------------------------------------------------------------\u001b[0m\n\u001b[0;31mModuleNotFoundError\u001b[0m                       Traceback (most recent call last)\nCell \u001b[0;32mIn[2], line 1\u001b[0m\n\u001b[0;32m----> 1\u001b[0m \u001b[38;5;28;01mimport\u001b[39;00m lance\n\n\u001b[0;31mModuleNotFoundError\u001b[0m: No module named \'lance\'\n\n'), 'cell 2/6: ModuleNotFoundError: No module named \'lance\'');
   // Rich's traceback (ZenML installs it) goes to the cell's output, and Quarto reports none.
   assert.equal(failureLine(cellRun + '\n\n\n'), 'cell 2/6 failed, and its error wasn\'t reported');
-  const tail = ['a.qmd', '--to', 'gfm', '-M', 'keep-ipynb:true', '--no-execute-daemon'];
+  const tail = ['a.qmd', '--to', 'gfm', '-M', 'keep-ipynb:true', '-M', 'freeze:false', '--no-execute-daemon'];
   assert.deepEqual(quartoCommand('', 'a.qmd', false), ['quarto', 'render', ...tail]);
   assert.deepEqual(quartoCommand('', 'a.qmd', true), ['uv', 'run', '--all-extras', 'quarto', 'render', ...tail]);
-  assert.deepEqual(quartoCommand('', 'a.qmd', true, false), ['uv', 'run', 'quarto', 'render', ...tail]);
+  assert.deepEqual(quartoCommand('', 'a.qmd', true, undefined, false), ['uv', 'run', 'quarto', 'render', ...tail]);
+  assert.deepEqual(quartoCommand('', 'a.qmd', false, '/tmp/out'), ['quarto', 'render', ...tail, '--output-dir', '/tmp/out']);
   assert.equal(extrasConflict('uv ended with code 2: error: Extras `a` and `b` are incompatible with the declared conflicts: {`toy[a]`, `toy[b]`}'), true);
   assert.equal(extrasConflict('uv ended with code 1: cell 2/6: ModuleNotFoundError: No module named \'lance\''), false);
   assert.deepEqual(quartoCommand('conda run -n "my env" quarto render', 'a.qmd', true), ['conda', 'run', '-n', 'my env', 'quarto', 'render', ...tail]);

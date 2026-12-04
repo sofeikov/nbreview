@@ -2,13 +2,17 @@
 // review page, fed the two versions of a diff editor (a Git version, the index or the working
 // tree). It opens next to a diff editor of such a file, follows the active one, and updates while
 // either version changes. It has no comments. In `preview` mode the same panel is the preview of
-// one Quarto file, which VS Code doesn't have: one column, next to the file's editor.
+// one Quarto file, which VS Code doesn't have: one column, next to the file's editor. A Quarto file
+// can be built with Quarto (localBuild.ts), and the page then shows what it computes.
 import * as vscode from 'vscode';
+import { canBuild, type BuildSide, type LocalQuartoBuilds } from './localBuild.ts';
+import { OutputScripts } from './outputScripts.ts';
 import { reviewPageHtml } from './pageHtml.ts';
 import { versionName } from './paths.ts';
 import { nextReveal, type RevealSearch } from './core/scrollSync.ts';
 import { formulaParts } from './visualReview.ts';
-import type { HostMessage, WebviewMessage } from './webview/protocol.ts';
+import type { QuartoRun } from './core/quartoRun.ts';
+import type { HostMessage, QuartoState, Side, WebviewMessage } from './webview/protocol.ts';
 
 /** The files the local diff renders. */
 const RENDERED = /\.(md|markdown|qmd)$/i;
@@ -49,9 +53,13 @@ export class LocalDiff implements vscode.Disposable {
   /** The pair the page last got a model of. */
   private shown?: Pair;
   private readonly disposables: vscode.Disposable[] = [];
+  private readonly scripts: OutputScripts;
 
-  constructor(private readonly ctx: vscode.ExtensionContext, private readonly mode: 'diff' | 'preview') {
+  constructor(private readonly ctx: vscode.ExtensionContext, private readonly mode: 'diff' | 'preview', private readonly builds: LocalQuartoBuilds) {
+    this.scripts = new OutputScripts(ctx.globalStorageUri.fsPath);
     this.disposables.push(
+      // A new result redraws the page; a build that moves on only changes its state.
+      builds.onDidChange(e => void (e.results ? this.render() : this.refreshState())),
       vscode.workspace.onDidChangeTextDocument(e => this.onDocumentChanged(e.document.uri)),
       vscode.window.onDidChangeTextEditorVisibleRanges(e => this.onEditorScrolled(e.textEditor)),
       vscode.workspace.onDidChangeConfiguration(e => e.affectsConfiguration('nbreview.formulaDiff') && void this.render()),
@@ -209,6 +217,18 @@ export class LocalDiff implements vscode.Disposable {
         this.ready = true;
         await this.render();
         return;
+      case 'buildQuarto':
+        await this.buildQuarto();
+        return;
+      case 'clearQuarto':
+        await this.builds.remove(this.buildSides().map(s => s.uri));
+        return;
+      case 'outputScripts':
+        // Only a built Quarto document has outputs with scripts.
+        if (this.buildSides().length && Array.isArray(msg.scripts)) {
+          await Promise.all(msg.scripts.slice(0, 20).map(async script => this.post({ type: 'outputScript', url: script.url, ...await this.scripts.get(script) })));
+        }
+        return;
       case 'setHideNoise':
         this.hideNoise = msg.on;
         await this.render();
@@ -237,6 +257,51 @@ export class LocalDiff implements vscode.Disposable {
     const page = this.panel?.viewColumn;
     const column = open?.viewColumn ?? (page === vscode.ViewColumn.One ? vscode.ViewColumn.Two : vscode.ViewColumn.One);
     await vscode.window.showTextDocument(uri, { viewColumn: column });
+  }
+
+  /** The versions of the page's file that can be built, with their side: none for a file that isn't Quarto. */
+  private buildSides(): (BuildSide & { side: Side })[] {
+    const pair = this.pair;
+    if (!pair || !PREVIEWED.test(pair.modified.path)) {
+      return [];
+    }
+    const sides: (BuildSide & { side: Side })[] = this.mode === 'preview'
+      ? [{ uri: pair.modified, label: versionLabel(pair.modified), side: 'RIGHT' }]
+      : [{ uri: pair.original, label: versionLabel(pair.original), side: 'LEFT' }, { uri: pair.modified, label: versionLabel(pair.modified), side: 'RIGHT' }];
+    return sides.filter(s => canBuild(s.uri));
+  }
+
+  /**
+   * Builds the page's Quarto file with Quarto at the versions it shows, after the user confirms:
+   * a build runs the document's code on this computer.
+   */
+  private async buildQuarto(): Promise<void> {
+    if (!vscode.workspace.isTrusted) {
+      throw new Error('A Quarto build runs the document\'s code, which this window doesn\'t allow: it is in Restricted Mode.');
+    }
+    const all = this.buildSides();
+    // The versions not built yet, or changed since; when every one is built, all of them again.
+    const states = await Promise.all(all.map(async s => (await this.builds.state(s.uri, (await readText(s.uri)) ?? '')).status));
+    const sides = states.every(st => st === 'built') ? all : all.filter((_s, i) => states[i] !== 'built');
+    if (!sides.length) {
+      return;
+    }
+    const command = vscode.workspace.getConfiguration('nbreview').get<string>('quarto.command', '').trim()
+      || '"quarto render", through "uv run" when the project has a uv.lock';
+    const pick = await vscode.window.showWarningMessage(
+      `Build ${sides[0].uri.path.split('/').pop()} with Quarto?`,
+      {
+        modal: true,
+        detail: `Quarto will run the document (${sides.map(s => s.label).join(' and ')}) to show what it computes: the values in its sentences, its tables and its figures.\n\n`
+          + 'This runs the document\'s code on this computer and can take a while.\n\n'
+          + 'The working-tree file is built as it is saved, from a copy next to it that is removed afterwards. A Git version is built from an export of the repository in the extension\'s storage. '
+          + `Command: ${command}.`,
+      },
+      'Build',
+    );
+    if (pick === 'Build') {
+      await this.builds.build(sides);
+    }
   }
 
   /** Shows the diff editor of a pair: its tab if one is open, else a new one. */
@@ -351,6 +416,14 @@ export class LocalDiff implements vscode.Disposable {
     const [baseCtx, headCtx] = preview
       ? await vm.loadQuartoContext(path, head, read).then(c => [c, c])
       : await Promise.all([vm.loadQuartoContext(path, base, read), vm.loadQuartoContext(path, head, read)]);
+    // And what a Quarto build of each version computed, when the user has made one.
+    const { state: quarto, runs } = await this.quartoState(base, head);
+    if (baseCtx && runs.LEFT) {
+      baseCtx.run = runs.LEFT;
+    }
+    if (headCtx && runs.RIGHT) {
+      headCtx.run = runs.RIGHT;
+    }
     // A newer pair replaced this one while the files were read.
     if (pair !== this.pair) {
       return;
@@ -360,6 +433,7 @@ export class LocalDiff implements vscode.Disposable {
     const first = !this.shown || this.shown.original.toString() !== pair.original.toString() || this.shown.modified.toString() !== pair.modified.toString();
     this.shown = pair;
     this.post({ type: 'model', model });
+    this.sendState(quarto);
     // A new file starts where its source editor is. A diff editor that has just opened, or come
     // back to the front, gives the cursor's place or its old one at first and sends no event when
     // it settles, so its place is read again a little later.
@@ -372,6 +446,45 @@ export class LocalDiff implements vscode.Disposable {
           }
         }, ms);
       }
+    }
+  }
+
+  /** The Quarto builds of the page's versions, whose texts are `base` and `head`, and what they computed. */
+  private async quartoState(base: string | undefined, head: string | undefined): Promise<{ state?: QuartoState; runs: Partial<Record<Side, QuartoRun>> }> {
+    const sides = this.buildSides();
+    const runs: Partial<Record<Side, QuartoRun>> = {};
+    if (!sides.length) {
+      return { runs };
+    }
+    const state: QuartoState = { sides: [], local: true };
+    for (const s of sides) {
+      const st = await this.builds.state(s.uri, (s.side === 'LEFT' ? base : head) ?? '');
+      if (st.run) {
+        runs[s.side] = st.run;
+      }
+      state.sides.push({ side: s.side, label: s.label, built: !!st.run, ...(st.status === 'stale' ? { stale: true } : {}), ...(st.error ? { error: st.error } : {}) });
+      if (this.builds.isBuilding(s.uri) && this.builds.building) {
+        state.building = this.builds.building;
+      }
+    }
+    return { state, runs };
+  }
+
+  /** Sends the page its toolbar state: only the Quarto build, as a local page has no pull request. */
+  private sendState(quarto: QuartoState | undefined): void {
+    this.post({ type: 'state', state: { viewed: false, pending: 0, pendingList: [], pendingReview: false, comments: 'all', ...(quarto ? { quarto } : {}) } });
+  }
+
+  /** Sends the page the state of its Quarto builds again, without a new model. */
+  private async refreshState(): Promise<void> {
+    const pair = this.pair;
+    if (!pair || !this.panel || !this.ready || !this.buildSides().length) {
+      return;
+    }
+    const head = await readText(pair.modified);
+    const base = this.mode === 'preview' ? head : await readText(pair.original);
+    if (pair === this.pair) {
+      this.sendState((await this.quartoState(base, head)).state);
     }
   }
 

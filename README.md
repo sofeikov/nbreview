@@ -120,6 +120,8 @@ code --install-extension nbreview.vsix
 
 The rendered diff has the review page's Split and Unified layouts, change map and keys. It has no comments, because it is not part of a pull request. **Text diff** goes back to the source diff.
 
+The flask button of a `.qmd` file's rendered diff or preview builds the document with Quarto (experimental), as on the review page, and shows the computed values, tables and figures. It asks before it starts. The working-tree file is built in its own folder, from a copy next to it that is removed afterwards, so your `report.md` or `report_files/` stay as they are. A Git version (`HEAD`, a commit or the index) is built from an export of the repository in the extension's storage, with that version's environment. When you edit the file after a build, the page keeps the build and says that the file changed since.
+
 Sign-in uses the GitHub CLI (`gh auth login`) when it is installed, otherwise VS Code's built-in GitHub sign-in.
 
 ### Keys in the visual review
@@ -140,7 +142,7 @@ Sign-in uses the GitHub CLI (`gh auth login`) when it is installed, otherwise VS
 |---|---|---|
 | `nbreview.defaultView` | `visual` | What opens when you click a changed file, and with **Next file**: `visual` (the review page) or `text` (VS Code's line-by-line text diff). |
 | `nbreview.checks` | `true` | Check what a pull request adds for keys and passwords, absolute local paths and, in notebooks, cells run out of order, outputs not updated after the code changed, error outputs and outputs over 1 MB. Findings show in the review page and the Review panel. |
-| `nbreview.quarto.command` | empty | Experimental. The command that builds a Quarto file for the review page's Quarto build, up to the file name, such as `uv run quarto render` or `conda run -n myenv quarto render`. Empty uses `quarto render`, through `uv run --all-extras` when the project has a `uv.lock` (plain `uv run` when its extras conflict). The build runs in a copy of the repository at each commit, so the command must find the project's packages there. |
+| `nbreview.quarto.command` | empty | Experimental. The command that builds a Quarto file for the Quarto build, up to the file name, such as `uv run quarto render` or `conda run -n myenv quarto render`. Empty uses `quarto render`, through `uv run --all-extras` when the project has a `uv.lock` (plain `uv run` when its extras conflict). The build of a pull request runs in a copy of the repository at each commit, and the build of a Git version of a local file in an export of it, so the command must find the project's packages there. |
 | `nbreview.hideNoise` | `false` | Fold cells whose only change is their outputs or whitespace in the review page. The page's **Hide noise** switch changes it and remembers the choice. |
 | `nbreview.showComments` | `all` | Which comment threads show by default: `all`, `unresolved` (resolved ones are left out) or `none`. With `none` the Review panel shows no comment counts. Your own pending comments always show. The **Comments** filter changes it for the pull request you are on and remembers the choice there; the next pull request starts from this default again. |
 | `nbreview.fileLayout` | `tree` | How the Review panel shows the changed files by default: `tree` (grouped into folders) or `list` (flat). The title bar buttons switch it and remember the choice, as in Source Control. **Next file** follows the order shown. |
@@ -200,6 +202,10 @@ The core does not use the VS Code API and is in `src/core/`:
 - The checks find keys by their known prefixes and by names such as `password` or `api_key` with a random-looking value. They can miss a key with no known prefix in a variable with another name, and they can report a value that is not a key. In a file that is not a notebook, a key copied from an unchanged line is reported as new. A file that GitHub gives no patch for (a very large diff) is not checked, and neither are `application/json` outputs.
 
 ## Changelog
+
+### 0.45.0
+- **Quarto build of local files.** The rendered diff and the preview of a `.qmd` file have the flask button of the review page. It builds the working-tree file in its folder, from a copy that is removed afterwards, and a Git version from an export of the repository. The page then shows the computed values, tables and figures, and marks a value that changed.
+- **Quarto build: projects that freeze their computations are built.** The build turns `freeze` off, so Quarto runs the code and keeps the notebook the page reads.
 
 ### 0.44.0
 - **Formula diff.** A changed LaTeX formula has only its changed parts marked, such as one subscript, one added term or a changed number, inline and in display maths, on the review page and in the local rendered diff. Setting `nbreview.formulaDiff` marks the whole formula instead.

@@ -185,11 +185,23 @@ export interface PanelState {
 
 /**
  * The Quarto builds of a page's file. `sides` has each version the page shows, with its commit
- * and whether it has been built; `building` says what a running build is doing.
+ * (a pull request) or its name (a local file) and whether it has been built; `building` says what
+ * a running build is doing. `local` is set for a file of the workspace, whose builds run the
+ * user's own code.
  */
 export interface QuartoState {
-  sides: { side: Side; sha: string; built: boolean }[];
+  sides: {
+    side: Side;
+    sha?: string;
+    label?: string;
+    built: boolean;
+    /** The file changed after its build, which the page still shows. */
+    stale?: boolean;
+    /** Why the last build of this version failed. */
+    error?: string;
+  }[];
   building?: string;
+  local?: boolean;
 }
 
 /** A line of the page for code navigation: its text, and its notebook cell (id and whole source). */

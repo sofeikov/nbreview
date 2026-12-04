@@ -207,7 +207,7 @@ export class QuartoBuilds implements vscode.Disposable {
           throw e;
         }
         this.say('The project\'s extras conflict, so they can\'t all be installed: building without them.');
-        await this.exec(quartoCommand(setting, target, uvProject, false), folder, buildEnv, token);
+        await this.exec(quartoCommand(setting, target, uvProject, undefined, false), folder, buildEnv, token);
       }
     } finally {
       await alias?.remove();

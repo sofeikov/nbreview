@@ -779,6 +779,7 @@ button.quarto.busy > .codicon-beaker { animation: quarto-busy 1.2s ease-in-out i
 .quarto-side { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .quarto-side > .codicon { width: 16px; }
 .quarto-side.built > .codicon { color: var(--add-mark); }
+.quarto-failed { color: var(--vscode-errorForeground); }
 .quarto-actions { display: flex; gap: 8px; margin: 8px 0; }
 .quarto-busy { margin: 8px 0; font-style: italic; }
 .checks-box > .muted { padding: 6px 6px 0; font-size: 11px; }

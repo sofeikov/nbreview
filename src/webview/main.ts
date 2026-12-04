@@ -298,15 +298,16 @@ function renderQuartoBox(q: NonNullable<PanelState['quarto']>): HTMLElement {
     h('div', { class: 'quarto-sides' }, ...q.sides.map(s =>
       h('div', { class: `quarto-side${s.built ? ' built' : ''}` },
         s.built ? icon('check') : h('span', { class: 'codicon' }),
-        h('span', { text: `${s.side === 'RIGHT' ? 'New' : 'Old'} version` }),
-        h('code', { text: short(s.sha) }),
-        h('span', { class: 'muted', text: s.built ? 'built' : 'not built' })))),
+        h('span', { text: s.label ?? `${s.side === 'RIGHT' ? 'New' : 'Old'} version` }),
+        s.sha ? h('code', { text: short(s.sha) }) : null,
+        h('span', { class: 'muted', text: s.stale ? 'built, changed since' : s.built ? 'built' : 'not built', title: s.error ? `The last build failed: ${s.error}` : '' }),
+        s.error ? h('span', { class: 'quarto-failed', text: 'failed' }) : null))),
     q.building
       ? h('div', { class: 'quarto-busy', text: q.building })
       : h('div', { class: 'quarto-actions' },
         button(all ? 'Build again' : built ? 'Build the other version' : 'Build with Quarto…', () => { quartoOpen = false; post({ type: 'buildQuarto' }); render(); }, { class: 'primary' }),
         built && button('Remove', () => { post({ type: 'clearQuarto' }); }, { class: 'ghost', title: 'Show the document as it is without a build' })),
-    h('div', { class: 'muted', text: 'A build runs the pull request\u2019s code on this computer and can take a while. It asks before it starts.' }));
+    h('div', { class: 'muted', text: `A build runs the ${q.local ? 'document' : 'pull request'}\u2019s code on this computer and can take a while. It asks before it starts.` }));
 }
 
 // Checks -----------------------------------------------------------------------------------------
