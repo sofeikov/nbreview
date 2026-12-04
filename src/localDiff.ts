@@ -59,7 +59,7 @@ export class LocalDiff implements vscode.Disposable {
   constructor(private readonly ctx: vscode.ExtensionContext, private readonly mode: 'diff' | 'preview', private readonly builds: LocalQuartoBuilds) {
     this.scripts = new OutputScripts(ctx.globalStorageUri.fsPath);
     this.disposables.push(
-      vscode.window.registerWebviewPanelSerializer(this.viewType(), { deserializeWebviewPanel: async panel => this.revive(panel) }),
+      vscode.window.registerWebviewPanelSerializer(this.viewType(), { deserializeWebviewPanel: panel => this.revive(panel) }),
       vscode.window.tabGroups.onDidChangeTabs(() => this.checkStaleTabs()),
       vscode.window.tabGroups.onDidChangeTabGroups(() => this.checkStaleTabs()),
       { dispose: () => clearTimeout(this.staleTimer) },
@@ -178,11 +178,11 @@ export class LocalDiff implements vscode.Disposable {
   }
 
   /** Shows a pair in the panel, next to the editor in `group`; without `reveal`, a hidden panel stays hidden. */
-  private show(pair: Pair, group: vscode.TabGroup | undefined, reveal = true): void {
+  private show(pair: Pair, group: vscode.TabGroup | undefined, reveal = true, column?: vscode.ViewColumn): void {
     const same = !!this.pair && this.pair.original.toString() === pair.original.toString() && this.pair.modified.toString() === pair.modified.toString();
     this.pair = pair;
     if (!this.panel) {
-      this.panel = this.createPanel();
+      this.panel = this.createPanel(column);
     } else if (!reveal) {
       // Leave the panel where it is.
     } else if (group && this.panel.viewColumn === group.viewColumn) {
@@ -201,12 +201,12 @@ export class LocalDiff implements vscode.Disposable {
     return this.mode === 'preview' ? 'nbreview.preview' : 'nbreview.localDiff';
   }
 
-  private createPanel(): vscode.WebviewPanel {
+  private createPanel(column = vscode.ViewColumn.Beside): vscode.WebviewPanel {
     const dist = vscode.Uri.joinPath(this.ctx.extensionUri, 'dist');
     const panel = vscode.window.createWebviewPanel(
       this.viewType(),
       this.mode === 'preview' ? 'Preview' : 'Rendered diff',
-      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+      { viewColumn: column, preserveFocus: true },
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [dist], enableFindWidget: true },
     );
     return this.setUp(panel);
@@ -217,13 +217,22 @@ export class LocalDiff implements vscode.Disposable {
    * shows the file of the diff or Quarto editor on screen, and goes when there is none. Without
    * this, the old panel stays on screen and no longer answers.
    */
-  private revive(panel: vscode.WebviewPanel): void {
-    if (this.panel) {
-      panel.dispose();
+  private async revive(panel: vscode.WebviewPanel): Promise<void> {
+    let gone = false;
+    const sub = panel.onDidDispose(() => {
+      gone = true;
+    });
+    // A reloaded window can show its panels before its text editors: wait a little for them.
+    let pair = this.panel ? undefined : this.pairOnScreen();
+    for (let i = 0; !pair && !this.panel && !gone && i < 6; i++) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      pair = this.pairOnScreen();
+    }
+    sub.dispose();
+    if (gone) {
       return;
     }
-    const pair = this.pairOnScreen();
-    if (!pair) {
+    if (this.panel || !pair) {
       panel.dispose();
       return;
     }
@@ -277,10 +286,12 @@ export class LocalDiff implements vscode.Disposable {
     if (!stale.length) {
       return;
     }
+    // The new panel goes where the shown one was.
+    const column = stale.find(t => t.isActive)?.group.viewColumn;
     await vscode.window.tabGroups.close(stale, true);
     const pair = this.panel ? undefined : this.pairOnScreen();
     if (pair) {
-      this.show(pair, undefined);
+      this.show(pair, undefined, true, column);
     }
   }
 

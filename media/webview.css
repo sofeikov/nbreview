@@ -312,6 +312,8 @@ body.vscode-light .hljs-params, body.vscode-light .hljs-attr, body.vscode-light 
 .md-col span.m-del, .md-col span.m-ins { padding: 0 1px; border-radius: 3px; }
 .md-col span.m-del { box-shadow: 0 0 0 1px color-mix(in srgb, var(--del-mark) 70%, transparent); }
 .md-col span.m-ins { box-shadow: 0 0 0 1px color-mix(in srgb, var(--add-mark) 70%, transparent); }
+/* A display formula inside a paragraph is a block: its outline goes round the whole of it. */
+.md-col :is(.m-del, .m-ins, .x-del, .x-ins):has(> .katex-block) { display: block; }
 .md-col .katex .f-del { background: color-mix(in srgb, var(--del-mark) 45%, transparent); border-radius: 2px; }
 /* On a light theme the pink mark sits on the pink tint of its changed block: a stronger mix keeps it apart. */
 body.vscode-light .md-col .katex .f-del { background: color-mix(in srgb, var(--del-mark) 65%, transparent); }
