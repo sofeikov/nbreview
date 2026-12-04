@@ -36,6 +36,21 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<s
   return el;
 }
 
+/** The folder that relative image paths resolve against: the local file's folder, as a webview URL. */
+let imageBase: string | undefined;
+
+export function setImageBase(base: string | undefined): void {
+  imageBase = base;
+}
+
+DOMPurify.addHook('afterSanitizeAttributes', node => {
+  const src = node.tagName === 'IMG' ? node.getAttribute('src') : null;
+  // Only a relative path: not a URL with a scheme, a root path or a fragment.
+  if (imageBase && src && !/^([a-z][a-z0-9+.-]*:|[/#])/i.test(src)) {
+    node.setAttribute('src', new URL(src, imageBase).href);
+  }
+});
+
 export function sanitize(html: string): string {
   return DOMPurify.sanitize(html, { ADD_ATTR: ['target'], FORBID_TAGS: ['style', 'form', 'input', 'button'] });
 }

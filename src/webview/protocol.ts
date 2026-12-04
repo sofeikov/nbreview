@@ -18,7 +18,13 @@ export interface ViewModel {
    * tree, named by `base` and `head`. It has no pull request, so it takes no comments. With
    * `preview`, it is the preview of one Quarto file: both versions are the editor's text.
    */
-  local?: { base: string; head: string; preview?: boolean };
+  local?: {
+    base: string;
+    head: string;
+    preview?: boolean;
+    /** The file's folder in the working tree, as a webview URL, for images with relative paths. */
+    imageBase?: string;
+  };
   path: string;
   /** A notebook, or any other changed file shown as one cell. */
   kind: 'notebook' | 'file';

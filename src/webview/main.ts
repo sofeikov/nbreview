@@ -9,7 +9,7 @@ import { showsThread, type CommentFilter } from '../core/commentFilter.ts';
 import { alignAnchors, type AlignBlock } from '../core/align.ts';
 import { lineToY, yToLine, type LineMark } from '../core/scrollSync.ts';
 import { diffPixels, pairImages, type ImagePair } from './imageDiff.ts';
-import { button, h, icon, onThemeChange, restoreSelection, sanitize, saveSelection, timeAgo, type Child } from './dom.ts';
+import { button, h, icon, onThemeChange, restoreSelection, sanitize, saveSelection, setImageBase, timeAgo, type Child } from './dom.ts';
 import { drawDiagrams } from './mermaid.ts';
 import { stackControls } from './stack.ts';
 import { fromOutputFrame, initFrames, parkFrames, placeFrames, scriptReply } from './frames.ts';
@@ -2432,6 +2432,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       // A local diff's panel follows the active diff editor: another file starts at its top.
       const other = !!model && model.path !== msg.model.path;
       model = msg.model;
+      setImageBase(model.local?.imageBase);
       document.body.dataset.path = model.path;
       render();
       if (other) {

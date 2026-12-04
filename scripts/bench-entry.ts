@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { parseNotebook } from '../src/core/notebook.ts';
 import { buildReviewDoc } from '../src/core/reviewDoc.ts';
 import { parsePatch } from '../src/core/patch.ts';
-import { buildViewModel } from '../src/viewModel.ts';
+import { buildLocalViewModel, buildViewModel } from '../src/viewModel.ts';
 import { GitHub } from '../src/github.ts';
 import { ReviewSession } from '../src/session.ts';
 
@@ -43,6 +43,27 @@ function viewModel(paths: string[]): Record<string, number> {
   return { cold, warm: (performance.now() - t1) / runs, bytes };
 }
 
+/**
+ * Time to build the local rendered diff of a Markdown or Quarto file: `old new`. `cold` is the
+ * first render; `edit` is a live update after an edit at the end of the new file, as while the
+ * user types.
+ */
+function localDiff(paths: string[]): Record<string, number> {
+  const [base, head] = paths.map(p => readFileSync(p, 'utf8'));
+  const path = paths[1].split('/').pop()!;
+  const labels = { base: 'HEAD', head: 'Working tree' };
+  const once = (text: string) => JSON.stringify(buildLocalViewModel(path, base, text, labels, { formulaParts: true })).length;
+  const t0 = performance.now();
+  const bytes = once(head);
+  const cold = performance.now() - t0;
+  const runs = 10;
+  const t1 = performance.now();
+  for (let i = 0; i < runs; i++) {
+    once(`${head}\nEdit ${i}.\n`);
+  }
+  return { cold, edit: (performance.now() - t1) / runs, bytes };
+}
+
 /** Time to open a pull request: everything the extension fetches and prepares before showing it. */
 async function openPr(ref: string): Promise<Record<string, number>> {
   const m = /^([^/]+)\/([^#]+)#(\d+)$/.exec(ref);
@@ -54,7 +75,7 @@ async function openPr(ref: string): Promise<Record<string, number>> {
   return { total: performance.now() - t0, notebooks: session.notebooks.size, files: session.files.length, threads: session.placed.length, viewed: [...session.viewed.values()].filter(Boolean).length };
 }
 
-const result = task === 'viewModel' ? viewModel(args) : task === 'openPr' ? await openPr(args[0]) : undefined;
+const result = task === 'viewModel' ? viewModel(args) : task === 'localDiff' ? localDiff(args) : task === 'openPr' ? await openPr(args[0]) : undefined;
 if (!result) {
   throw new Error(`unknown task ${task}`);
 }

@@ -193,7 +193,7 @@ The core does not use the VS Code API and is in `src/core/`:
 
 - GitHub only: GitLab and Bitbucket are not supported.
 - Notebooks whose cells are stored as one string, not a list of lines, are commented on per cell, not per line.
-- Images with relative paths in Markdown cells and files do not show.
+- Images with relative paths in Markdown cells and files of a pull request do not show. In the local rendered diff and the preview they show from the working tree, also on the old side, when the file is in a workspace folder.
 - Quarto: without a Quarto build, code cells aren't run, so their plots, tables and printed Markdown show as numbered places with their captions, and inline expressions show their code, not their values. The Quarto build (experimental) needs Quarto installed and an environment the document runs in, works for documents run by Quarto's Jupyter engine (Python, for one; not knitr), and draws an interactive output (a Plotly figure written as HTML) in a sandboxed frame from the output's own HTML and scripts: the extension downloads the library the output loads by URL, once, so the first time needs the network, and an output that fetches more code or data while it runs (ES module imports, widgets that talk to a kernel) stays empty. It builds the versions of files the pull request changes; a document whose data changed but not its own text isn't in the pull request's files. Graphviz diagrams show their source, not the picture. Mermaid diagrams are drawn with Mermaid's own library, without mindmaps and architecture diagrams, which stay code. All content for every format is shown, with a note on what is conditional. An included file is rendered by itself, so its sections and figures are numbered apart from the document's, and its contents take comments on the include's line. Metadata from an extension's `_extension.yml` and `metadata-files:` isn't read. Citations and the reference list use one author-date style (Chicago, Quarto's default), not the document's `csl:` style, and titles are kept as written, without title case. CSL JSON and YAML bibliographies aren't read, only BibTeX. An image figure (`![…](…){#fig-x}`) shows the image but not its "Figure N" caption.
 - Binary files other than images, text files over 2 MB and images over 10 MB are not shown in the review page; **Open text diff** shows them in VS Code's own viewer.
 - An image file takes comments on the whole file only: GitHub has no lines to comment on in it.
@@ -202,6 +202,10 @@ The core does not use the VS Code API and is in `src/core/`:
 - The checks find keys by their known prefixes and by names such as `password` or `api_key` with a random-looking value. They can miss a key with no known prefix in a variable with another name, and they can report a value that is not a key. In a file that is not a notebook, a key copied from an unchanged line is reported as new. A file that GitHub gives no patch for (a very large diff) is not checked, and neither are `application/json` outputs.
 
 ## Changelog
+
+### 0.46.0
+- **Images in the local rendered diff and the preview.** An image with a relative path, such as `![](figures/plot.png)`, shows from the working tree, on both sides of the diff.
+- **Faster with many formulas.** Each formula is rendered once and kept. On a 620-line document with 160 formulas, an update while you type takes 41 ms instead of 105 ms, and a first render 100 ms instead of 200 ms.
 
 ### 0.45.0
 - **Quarto build of local files.** The rendered diff and the preview of a `.qmd` file have the flask button of the review page. It builds the working-tree file in its folder, from a copy that is removed afterwards, and a Git version from an export of the repository. The page then shows the computed values, tables and figures, and marks a value that changed.

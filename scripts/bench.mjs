@@ -4,6 +4,7 @@
 //
 //   npm run bench -- [--before REF] [--runs N] viewModel BASE.ipynb HEAD.ipynb PATCH [...]
 //   npm run bench -- [--before REF] [--runs N] activate
+//   npm run bench -- [--before REF] [--runs N] localDiff OLD.md NEW.md
 //   GH_TOKEN=$(gh auth token) npm run bench -- [--runs N] openPr owner/repo#123
 import { build } from 'esbuild';
 import { execFileSync, execSync } from 'node:child_process';
@@ -24,7 +25,7 @@ const before = flag('--before', 'HEAD');
 const runs = Number(flag('--runs', '20'));
 const [task, ...taskArgs] = argv;
 if (!task) {
-  console.error('usage: npm run bench -- [--before REF] [--runs N] viewModel|activate|openPr ARGS…');
+  console.error('usage: npm run bench -- [--before REF] [--runs N] viewModel|localDiff|activate|openPr ARGS…');
   process.exit(1);
 }
 

@@ -72,6 +72,10 @@ export function codeLinesHtml(lines: string[], first: number | undefined, marks:
   return `<pre${attrs.pre}><code${code}>${body}</code></pre>\n`;
 }
 
+/** The KaTeX HTML of the formulas rendered last, by rule and source, least recently used first. */
+const formulaCache = new Map<string, string>();
+const FORMULA_CACHE_SIZE = 5000;
+
 /**
  * A parser for Markdown that is shown on the review page (notebook cells, Markdown and Quarto
  * files), with maths, and with the source lines of every block (see below).
@@ -79,6 +83,26 @@ export function codeLinesHtml(lines: string[], first: number | undefined, marks:
 function documentMarkdown(quarto = false): MarkdownIt {
   const md = new MarkdownIt({ html: true, linkify: true, highlight: highlightFence });
   (md as any).use((katex as any).default ?? katex, { throwOnError: false });
+  // KaTeX takes most of the time of a document with many formulas, and a live update renders the
+  // same formulas again: each formula is rendered once and kept (`formulaCache`).
+  for (const name of Object.keys(md.renderer.rules).filter(n => n.startsWith('math_'))) {
+    const original = md.renderer.rules[name]!;
+    md.renderer.rules[name] = (tokens, idx, options, env, self) => {
+      const t = tokens[idx];
+      const key = `${name}\u0000${t.info}\u0000${t.content}`;
+      let html = formulaCache.get(key);
+      if (html === undefined) {
+        html = original(tokens, idx, options, env, self);
+        if (formulaCache.size >= FORMULA_CACHE_SIZE) {
+          formulaCache.delete(formulaCache.keys().next().value!);
+        }
+      } else {
+        formulaCache.delete(key);
+      }
+      formulaCache.set(key, html);
+      return html;
+    };
+  }
   // A display formula inside a paragraph (`text $$x$$ text`, an inline token, without a source
   // map) is a `<p>` in a `<p>`, which the browser splits, leaving the diff's mark around nothing:
   // it is a block-like span instead.

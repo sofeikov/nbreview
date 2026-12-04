@@ -208,7 +208,7 @@ export class LocalDiff implements vscode.Disposable {
       this.viewType(),
       this.mode === 'preview' ? 'Preview' : 'Rendered diff',
       { viewColumn: column, preserveFocus: true },
-      { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [dist], enableFindWidget: true },
+      { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [dist, ...(vscode.workspace.workspaceFolders ?? []).map(f => f.uri)], enableFindWidget: true },
     );
     return this.setUp(panel);
   }
@@ -303,7 +303,8 @@ export class LocalDiff implements vscode.Disposable {
 
   private setUp(panel: vscode.WebviewPanel): vscode.WebviewPanel {
     const dist = vscode.Uri.joinPath(this.ctx.extensionUri, 'dist');
-    panel.webview.options = { enableScripts: true, localResourceRoots: [dist] };
+    // The workspace folders, for the images of a document; one outside them shows none.
+    panel.webview.options = { enableScripts: true, localResourceRoots: [dist, ...(vscode.workspace.workspaceFolders ?? []).map(f => f.uri)] };
     panel.iconPath = vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'icon.svg');
     this.ready = false;
     panel.webview.html = reviewPageHtml(panel.webview, dist, '');
@@ -534,7 +535,9 @@ export class LocalDiff implements vscode.Disposable {
     if (pair !== this.pair) {
       return;
     }
-    const labels = preview ? { base: '', head: '', preview } : { base: versionLabel(pair.original), head: versionLabel(pair.modified) };
+    // Images with relative paths come from the working tree, also on the old side of a diff.
+    const imageBase = `${this.panel.webview.asWebviewUri(vscode.Uri.joinPath(file, '..')).toString().replace(/\/$/, '')}/`;
+    const labels = preview ? { base: '', head: '', preview, imageBase } : { base: versionLabel(pair.original), head: versionLabel(pair.modified), imageBase };
     const model = vm.buildLocalViewModel(this.relativePath(pair.modified), base, head, labels, { hideNoise: this.hideNoise, formulaParts: formulaParts(), quarto: { base: baseCtx, head: headCtx } });
     const first = !this.shown || this.shown.original.toString() !== pair.original.toString() || this.shown.modified.toString() !== pair.modified.toString();
     this.shown = pair;
