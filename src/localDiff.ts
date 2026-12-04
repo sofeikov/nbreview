@@ -48,6 +48,9 @@ export class LocalDiff implements vscode.Disposable {
   private revealSlack = 0;
   private slackTimer?: ReturnType<typeof setTimeout>;
   private staleTimer?: ReturnType<typeof setTimeout>;
+  /** A render for an edit is running, and another edit came during it (see `renderLatest`). */
+  private rendering = false;
+  private again = false;
   /** The page's "Hide noise" switch, for this panel only. */
   private hideNoise = false;
   private viewModel?: Promise<typeof import('./viewModel.ts')>;
@@ -432,7 +435,28 @@ export class LocalDiff implements vscode.Disposable {
       return;
     }
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.render(), 300);
+    this.timer = setTimeout(() => void this.renderLatest(), 100);
+  }
+
+  /**
+   * Renders for an edit. A render of a long file takes longer than the pause before it, so an
+   * edit during a render waits for it and then renders once, with the latest text.
+   */
+  private async renderLatest(): Promise<void> {
+    if (this.rendering) {
+      this.again = true;
+      return;
+    }
+    this.rendering = true;
+    try {
+      await this.render();
+    } finally {
+      this.rendering = false;
+    }
+    if (this.again) {
+      this.again = false;
+      void this.renderLatest();
+    }
   }
 
   private scrollSync(): boolean {
