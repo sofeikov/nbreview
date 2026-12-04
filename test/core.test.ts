@@ -427,3 +427,37 @@ test('scroll sync: a reveal is corrected until its target is the top line', () =
   assert.equal(nextReveal({ target: 69, line: 69, steps: 0 }, 67, true), undefined);
   assert.deepEqual(nextReveal({ target: 69, line: 69, steps: 0 }, 67, false), { line: 71, final: false });
 });
+
+import { diffFormula } from '../src/core/formula.ts';
+import { renderMarkdownDiff } from '../src/mdDiff.ts';
+
+test('formula diff: only the changed part of a display formula is marked', () => {
+  const d = renderMarkdownDiff(['$$\\frac{a}{b} + c$$'], ['$$\\frac{a}{d} + c$$']);
+  assert.match(d.base, /md-changed m-del/);
+  assert.equal(d.base.match(/enclosing f-del/g)?.length, 1);
+  assert.equal(d.head.match(/enclosing f-ins/g)?.length, 1);
+  const marked = d.head.slice(d.head.indexOf('f-ins'));
+  assert.ok(marked.includes('>d<'));
+  assert.ok(!marked.slice(0, 400).includes('>a<'));
+  // The block keeps its source lines, for comments and scroll sync.
+  assert.match(d.head, /data-src="0-0"/);
+});
+
+test('formula diff: an inline formula marks its changed subscript, not the whole formula', () => {
+  const d = renderMarkdownDiff(['Value $x_1 + y$ here.'], ['Value $x_2 + y$ here.']);
+  assert.ok(d.head.includes('<span class="m-ins"><span class="katex">'));
+  assert.equal(d.head.match(/enclosing f-ins/g)?.length, 1);
+  assert.ok(!d.head.includes('x-ins'));
+});
+
+test('formula diff: off, or when the formula cannot be marked part by part, the whole formula is marked', () => {
+  const whole = renderMarkdownDiff(['Value $x_1 + y$ here.'], ['Value $x_2 + y$ here.'], { formulaParts: false });
+  assert.match(whole.head, /<span class="x-ins"><span class="katex">/);
+  assert.ok(!whole.head.includes('f-ins'));
+  // A mark inside \big( isn't valid LaTeX.
+  const big = renderMarkdownDiff(['$$\\big( a \\big)$$'], ['$$\\big[ a \\big]$$']);
+  assert.ok(!big.head.includes('katex-error'));
+  assert.match(big.head, /md-changed/);
+  assert.equal(diffFormula('\\alpha', '\\sum_{i=1}^{n} \\frac{\\beta_i}{\\gamma}', true), undefined);
+  assert.ok(diffFormula('\\mathcal{L} = \\sum_n x_n', '\\mathcal{L} = \\sum_n x_n + \\lambda w', false));
+});

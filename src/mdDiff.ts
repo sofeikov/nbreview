@@ -5,6 +5,7 @@
 import type MarkdownIt from 'markdown-it';
 import { cellMarkdown, codeLinesHtml, escapeHtml, highlightLines, mermaidAttr, quartoMarkdown } from './render.ts';
 import { diffLines } from './core/cellDiff.ts';
+import { diffFormula } from './core/formula.ts';
 import { cellHtml, fenceLabel, fenceLanguage, shownOutputs, type CellInfo } from './core/quarto.ts';
 
 type Token = ReturnType<MarkdownIt['parse']>[number];
@@ -28,6 +29,8 @@ interface Leaf {
 interface Atom {
   key: string;
   html: string;
+  /** The LaTeX of inline maths, whose changed parts can be marked inside it. */
+  tex?: string;
   /** The open inline tokens (strong, em, link...) around the atom. */
   ctx: Token[];
   space: boolean;
@@ -41,6 +44,8 @@ export interface MarkdownDiffOptions {
   /** Values for the parser rules, such as the front matter and bibliography of a Quarto file. */
   baseEnv?: Record<string, unknown>;
   headEnv?: Record<string, unknown>;
+  /** Mark only the changed parts of a changed formula (the default), or the whole formula. */
+  formulaParts?: boolean;
 }
 
 /**
@@ -87,7 +92,7 @@ export function renderMarkdownDiff(base: string[], head: string[], options: Mark
       for (; j < k; j++) {
         mark(b, added[j], 'md-added');
       }
-      diffPair(md, a, x, b, added[k], envA, envB);
+      diffPair(md, a, x, b, added[k], envA, envB, options.formulaParts ?? true);
       pair(x, added[k]);
       j = k + 1;
     }
@@ -183,7 +188,7 @@ function mark(tokens: Token[], leaf: Leaf, cls: string): void {
   target?.attrJoin('class', cls);
 }
 
-function diffPair(md: MarkdownIt, a: Token[], x: Leaf, b: Token[], y: Leaf, envA: Record<string, unknown>, envB: Record<string, unknown>): void {
+function diffPair(md: MarkdownIt, a: Token[], x: Leaf, b: Token[], y: Leaf, envA: Record<string, unknown>, envB: Record<string, unknown>, formulaParts: boolean): void {
   const ta = a[x.index];
   const tb = b[y.index];
   if (isCode(ta) && isCode(tb)) {
@@ -198,6 +203,15 @@ function diffPair(md: MarkdownIt, a: Token[], x: Leaf, b: Token[], y: Leaf, envA
     const ops = diffLines(linesA, linesB);
     replaceCode(md, ta, linesA, new Set(ops.flatMap(o => (o.op === 'del' ? [o.base] : []))), 'line-del', envA);
     replaceCode(md, tb, linesB, new Set(ops.flatMap(o => (o.op === 'add' ? [o.head] : []))), 'line-ins', envB);
+    return;
+  }
+  const formula = formulaParts && isMath(ta) && isMath(tb) ? diffFormula(ta.content, tb.content, true) : undefined;
+  if (formula) {
+    // Only the changed parts of the formula are marked (see render.ts for `formulaHtml`).
+    ta.meta = { ...ta.meta, formulaHtml: formula.left };
+    tb.meta = { ...tb.meta, formulaHtml: formula.right };
+    mark(a, x, 'md-changed m-del');
+    mark(b, y, 'md-changed m-ins');
     return;
   }
   if (ta.type !== 'inline' || tb.type !== 'inline') {
@@ -222,6 +236,9 @@ function diffPair(md: MarkdownIt, a: Token[], x: Leaf, b: Token[], y: Leaf, envA
   }
   bridge(ops, atomsA, delA, 'base');
   bridge(ops, atomsB, insB, 'head');
+  if (formulaParts) {
+    pairFormulas(ops, atomsA, atomsB, delA, insB);
+  }
   replaceInline(ta, renderAtoms(atomsA, delA, 'x-del'));
   replaceInline(tb, renderAtoms(atomsB, insB, 'x-ins'));
 }
@@ -243,6 +260,50 @@ function bridge(ops: ReturnType<typeof diffLines>, atoms: Atom[], marked: Set<nu
       }
     }
   }
+}
+
+/**
+ * In each run of changes between two unchanged runs, pairs the removed and the added inline
+ * formulas in order, when both sides have the same number of them. A paired formula shows its
+ * changed parts (`m-del`, `m-ins`) instead of a mark on the whole formula.
+ */
+function pairFormulas(ops: ReturnType<typeof diffLines>, atomsA: Atom[], atomsB: Atom[], delA: Set<number>, insB: Set<number>): void {
+  let mathA: number[] = [];
+  let mathB: number[] = [];
+  const flush = () => {
+    if (mathA.length && mathA.length === mathB.length) {
+      mathA.forEach((i, k) => {
+        const j = mathB[k];
+        const d = diffFormula(atomsA[i].tex!, atomsB[j].tex!, false);
+        if (d) {
+          atomsA[i] = { ...atomsA[i], html: `<span class="m-del">${d.left}</span>` };
+          atomsB[j] = { ...atomsB[j], html: `<span class="m-ins">${d.right}</span>` };
+          delA.delete(i);
+          insB.delete(j);
+        }
+      });
+    }
+    mathA = [];
+    mathB = [];
+  };
+  for (const op of ops) {
+    if (op.op === 'del') {
+      if (atomsA[op.base].tex !== undefined) {
+        mathA.push(op.base);
+      }
+    } else if (op.op === 'add') {
+      if (atomsB[op.head].tex !== undefined) {
+        mathB.push(op.head);
+      }
+    } else {
+      flush();
+    }
+  }
+  flush();
+}
+
+function isMath(t: Token): boolean {
+  return t.type.startsWith('math_block');
 }
 
 function atomize(md: MarkdownIt, inline: Token): Atom[] {
@@ -273,7 +334,7 @@ function atomize(md: MarkdownIt, inline: Token): Atom[] {
       // otherwise: a value on one side only isn't a change.
       const html = md.renderer.renderInline([tok], md.options, {});
       const what = tok.type.startsWith('quarto_') ? '' : (tok.meta as { expr?: boolean } | null)?.expr ? diffKey(tok) : html;
-      atoms.push({ key: `${ctxKey}|${tok.type}:${tok.content}:${what}`, html, ctx, space: false });
+      atoms.push({ key: `${ctxKey}|${tok.type}:${tok.content}:${what}`, html, ctx, space: false, ...(tok.type === 'math_inline' ? { tex: tok.content } : {}) });
     }
   }
   return atoms;

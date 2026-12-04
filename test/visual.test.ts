@@ -202,7 +202,9 @@ test('markdown diff works inside list items and on display maths', () => {
   );
   assert.match(head, /<li[^>]*class="md-changed"[^>]*>second item <span class="x-ins">there<\/span>/);
   assert.match(base, /<span class="x-del">here<\/span>/);
-  assert.match(head, /<div data-src="3-3" class="md-changed">/);
+  // The formula has its changed exponent marked inside it.
+  assert.match(head, /<div data-src="3-3" class="md-changed m-ins">/);
+  assert.match(head, /enclosing f-ins/);
 });
 
 test('compared with the last review: only what changed since, and no comments on the old side', () => {

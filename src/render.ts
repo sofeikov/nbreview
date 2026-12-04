@@ -79,6 +79,20 @@ export function codeLinesHtml(lines: string[], first: number | undefined, marks:
 function documentMarkdown(quarto = false): MarkdownIt {
   const md = new MarkdownIt({ html: true, linkify: true, highlight: highlightFence });
   (md as any).use((katex as any).default ?? katex, { throwOnError: false });
+  // A formula of a diff with its changed parts marked is rendered already (`formulaHtml`, see
+  // mdDiff.ts); this goes under every other wrapper, so it keeps its source lines and number.
+  for (const name of ['math_block', 'math_inline']) {
+    const original = md.renderer.rules[name];
+    if (original) {
+      md.renderer.rules[name] = (tokens, idx, options, env, self) => {
+        const html = (tokens[idx].meta as { formulaHtml?: string } | null)?.formulaHtml;
+        if (html === undefined) {
+          return original(tokens, idx, options, env, self);
+        }
+        return name === 'math_block' ? `<p class="katex-block">${html}</p>\n` : html;
+      };
+    }
+  }
 
   // Tag every block with the cell source lines it came from, so a comment on a rendered
   // paragraph can be anchored to those lines. A comment lands on the last line of its range, so

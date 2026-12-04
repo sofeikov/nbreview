@@ -85,7 +85,7 @@ export class VisualReview implements vscode.Disposable {
         if (e.affectsConfiguration('nbreview.hideNoise')) {
           void this.setHideNoise(undefined);
         }
-        if (e.affectsConfiguration('nbreview.checks')) {
+        if (e.affectsConfiguration('nbreview.checks') || e.affectsConfiguration('nbreview.formulaDiff')) {
           [...this.panels].forEach(([path, panel]) => void this.sync(panel, path, { model: true }));
         }
       }),
@@ -557,7 +557,7 @@ export class VisualReview implements vscode.Disposable {
     if (s && entry && what.model) {
       const [base, head] = await Promise.all([r?.from ? s.docAt(nbPath, r.from) : undefined, r?.to ? s.docAt(nbPath, r.to) : undefined]);
       const pr = { number: s.pr.number, title: s.pr.title, url: s.pr.url };
-      const model = vm.buildViewModel(entry, pr, page && { base, head, ...page }, { hideNoise: this.hideNoise() });
+      const model = vm.buildViewModel(entry, pr, page && { base, head, ...page }, { hideNoise: this.hideNoise(), formulaParts: formulaParts() });
       if (stale()) {
         return;
       }
@@ -624,7 +624,7 @@ export class VisualReview implements vscode.Disposable {
         ctx.run = await this.builds.run(target);
       }
     }
-    return vm.buildFileViewModel(file, old, head, pr, page, { hideNoise: this.hideNoise(), quarto: { base: baseCtx, head: headCtx } });
+    return vm.buildFileViewModel(file, old, head, pr, page, { hideNoise: this.hideNoise(), formulaParts: formulaParts(), quarto: { base: baseCtx, head: headCtx } });
   }
 
   /** An image file as its old and new pictures. */
@@ -793,6 +793,11 @@ export class VisualReview implements vscode.Disposable {
   private post(panel: vscode.WebviewPanel, msg: HostMessage): void {
     void panel.webview.postMessage(msg);
   }
+}
+
+/** Whether a changed formula has only its changed parts marked (setting `nbreview.formulaDiff`). */
+export function formulaParts(): boolean {
+  return vscode.workspace.getConfiguration('nbreview').get<string>('formulaDiff', 'parts') !== 'whole';
 }
 
 /** A Quarto document, by its name. */

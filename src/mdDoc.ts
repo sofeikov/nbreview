@@ -30,7 +30,7 @@ export function renderDocument(source: string[], options: DocOptions = {}): stri
 export function renderDocumentDiff(
   base: string[],
   head: string[],
-  options: { quarto?: boolean; base?: QuartoContext; head?: QuartoContext } = {},
+  options: { quarto?: boolean; base?: QuartoContext; head?: QuartoContext; formulaParts?: boolean } = {},
 ): MarkdownDiff {
   const md = options.quarto ? quartoMarkdown : cellMarkdown;
   const fmA = readFrontMatter(base);
@@ -39,7 +39,7 @@ export function renderDocumentDiff(
   const compare = !!options.base?.run && !!options.head?.run;
   const baseEnv = { ...docEnv(fmA, options.base), quartoCompare: compare };
   const headEnv = { ...docEnv(fmB, options.head), quartoCompare: compare };
-  const diff = renderMarkdownDiff(blankFrontMatter(base, fmA), blankFrontMatter(head, fmB), { md, baseEnv, headEnv });
+  const diff = renderMarkdownDiff(blankFrontMatter(base, fmA), blankFrontMatter(head, fmB), { md, baseEnv, headEnv, formulaParts: options.formulaParts });
   return {
     base: frontMatterHtml(md, fmA, fieldMarks(fmA, fmB, 'md-removed'), baseEnv) + diff.base,
     head: frontMatterHtml(md, fmB, fieldMarks(fmB, fmA, 'md-added'), headEnv) + diff.head,

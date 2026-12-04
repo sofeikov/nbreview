@@ -27,7 +27,7 @@ export function buildViewModel(
   prEntry: NotebookEntry,
   pr: { number: number; title: string; url: string },
   range?: { base?: ReviewDoc; head?: ReviewDoc } & PageRange,
-  options: { hideNoise?: boolean } = {},
+  options: { hideNoise?: boolean; formulaParts?: boolean } = {},
 ): ViewModel {
   const base = range?.base ?? prEntry.base;
   const head = range?.head ?? prEntry.head;
@@ -41,6 +41,7 @@ export function buildViewModel(
     pr,
     range: range && { describe: range.describe, readOnly: range.readOnly },
     hideNoise: !!options.hideNoise,
+    formulaParts: options.formulaParts ?? true,
   });
 }
 
@@ -138,7 +139,7 @@ export function buildFileViewModel(
   head: string | undefined,
   pr: { number: number; title: string; url: string } | undefined,
   range?: PageRange,
-  options: { hideNoise?: boolean; quarto?: { base?: QuartoContext; head?: QuartoContext } } = {},
+  options: { hideNoise?: boolean; formulaParts?: boolean; quarto?: { base?: QuartoContext; head?: QuartoContext } } = {},
 ): ViewModel {
   const language = fileLanguage(file.filename);
   const rendered = language === 'markdown' || language === 'quarto';
@@ -163,6 +164,7 @@ export function buildFileViewModel(
     pr,
     range,
     hideNoise: !!options.hideNoise,
+    formulaParts: options.formulaParts ?? true,
     quarto: options.quarto,
   });
 }
@@ -178,7 +180,7 @@ export function buildLocalViewModel(
   base: string | undefined,
   head: string | undefined,
   labels: NonNullable<ViewModel['local']>,
-  options: { hideNoise?: boolean; quarto?: { base?: QuartoContext; head?: QuartoContext } } = {},
+  options: { hideNoise?: boolean; formulaParts?: boolean; quarto?: { base?: QuartoContext; head?: QuartoContext } } = {},
 ): ViewModel {
   const status = base === undefined ? 'added' : head === undefined ? 'removed' : 'modified';
   const file: PrFile = { filename: path, status, additions: 0, deletions: 0 };
@@ -259,6 +261,8 @@ function modelFromCells(args: {
   pr: { number: number; title: string; url: string } | undefined;
   range?: PageRange;
   hideNoise: boolean;
+  /** Mark only the changed parts of a changed formula, or the whole formula. */
+  formulaParts: boolean;
   /** For a Quarto file: what each version takes from its project (see loadQuartoContext). */
   quarto?: { base?: QuartoContext; head?: QuartoContext };
 }): ViewModel {
@@ -298,7 +302,7 @@ function modelFromCells(args: {
       headSource: p.head?.source ?? [],
       baseSameAsHead: same || undefined,
       ops: p.lines.map(l => (l.op === 'same' ? { op: 'same', b: l.base, h: l.head } : l.op === 'del' ? { op: 'del', b: l.base } : { op: 'add', h: l.head })),
-      ...(args.kind === 'file' ? documentHtml(p, same, args) : markdownHtml(p, same)),
+      ...(args.kind === 'file' ? documentHtml(p, same, args) : markdownHtml(p, same, args.formulaParts)),
       baseOutputs: (p.base?.outputs ?? []).map(outputVM),
       headOutputs: (p.head?.outputs ?? []).map(outputVM),
       title: cellTitle(any),
@@ -329,11 +333,11 @@ function modelFromCells(args: {
 }
 
 /** Rendered Markdown of each version; a changed cell gets its changed words and paragraphs marked. */
-function markdownHtml(p: ReturnType<typeof diffCells>[number], same: boolean): Pick<CellVM, 'baseHtml' | 'headHtml' | 'mdPairs'> {
+function markdownHtml(p: ReturnType<typeof diffCells>[number], same: boolean, formulaParts: boolean): Pick<CellVM, 'baseHtml' | 'headHtml' | 'mdPairs'> {
   const base = p.base?.type === 'markdown' ? p.base : undefined;
   const head = p.head?.type === 'markdown' ? p.head : undefined;
   if (base && head && p.sourceChanged) {
-    const diff = renderMarkdownDiff(base.source, head.source);
+    const diff = renderMarkdownDiff(base.source, head.source, { formulaParts });
     return { baseHtml: diff.base, headHtml: diff.head, mdPairs: diff.pairs };
   }
   return {
@@ -346,14 +350,14 @@ function markdownHtml(p: ReturnType<typeof diffCells>[number], same: boolean): P
 function documentHtml(
   p: ReturnType<typeof diffCells>[number],
   same: boolean,
-  args: { language: string; quarto?: { base?: QuartoContext; head?: QuartoContext } },
+  args: { language: string; formulaParts: boolean; quarto?: { base?: QuartoContext; head?: QuartoContext } },
 ): Pick<CellVM, 'baseHtml' | 'headHtml' | 'mdPairs'> {
   const base = p.base?.type === 'markdown' ? p.base : undefined;
   const head = p.head?.type === 'markdown' ? p.head : undefined;
   const quarto = args.language === 'quarto';
   const ctx = args.quarto;
   if (base && head && p.sourceChanged) {
-    const diff = renderDocumentDiff(base.source, head.source, { quarto, base: ctx?.base, head: ctx?.head });
+    const diff = renderDocumentDiff(base.source, head.source, { quarto, base: ctx?.base, head: ctx?.head, formulaParts: args.formulaParts });
     return { baseHtml: diff.base, headHtml: diff.head, mdPairs: diff.pairs };
   }
   return {

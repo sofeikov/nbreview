@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import { reviewPageHtml } from './pageHtml.ts';
 import { versionName } from './paths.ts';
 import { nextReveal, type RevealSearch } from './core/scrollSync.ts';
+import { formulaParts } from './visualReview.ts';
 import type { HostMessage, WebviewMessage } from './webview/protocol.ts';
 
 /** The files the local diff renders. */
@@ -53,6 +54,7 @@ export class LocalDiff implements vscode.Disposable {
     this.disposables.push(
       vscode.workspace.onDidChangeTextDocument(e => this.onDocumentChanged(e.document.uri)),
       vscode.window.onDidChangeTextEditorVisibleRanges(e => this.onEditorScrolled(e.textEditor)),
+      vscode.workspace.onDidChangeConfiguration(e => e.affectsConfiguration('nbreview.formulaDiff') && void this.render()),
     );
     if (mode === 'preview') {
       this.disposables.push(
@@ -354,7 +356,7 @@ export class LocalDiff implements vscode.Disposable {
       return;
     }
     const labels = preview ? { base: '', head: '', preview } : { base: versionLabel(pair.original), head: versionLabel(pair.modified) };
-    const model = vm.buildLocalViewModel(this.relativePath(pair.modified), base, head, labels, { hideNoise: this.hideNoise, quarto: { base: baseCtx, head: headCtx } });
+    const model = vm.buildLocalViewModel(this.relativePath(pair.modified), base, head, labels, { hideNoise: this.hideNoise, formulaParts: formulaParts(), quarto: { base: baseCtx, head: headCtx } });
     const first = !this.shown || this.shown.original.toString() !== pair.original.toString() || this.shown.modified.toString() !== pair.modified.toString();
     this.shown = pair;
     this.post({ type: 'model', model });
