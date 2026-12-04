@@ -9,7 +9,7 @@ use super::notebook::{Cell, CellType, Notebook};
 use super::patch::CommentableLines;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Side {
     #[serde(rename = "LEFT")]
     Left,
@@ -80,9 +80,27 @@ pub fn plan_cell_comment(path: &str, cell: &Cell, side: Side, start: usize, end:
     }
 }
 
+/// Plans a comment on a whole notebook cell. It sits on the cell's first source line when GitHub
+/// allows it, so it still shows next to the cell on github.com.
+pub fn plan_whole_cell_comment(path: &str, cell: &Cell, side: Side, commentable: &CommentableLines, text: &str) -> NewThread {
+    let marker = Marker { v: 1, cell: cell.id.clone(), side, kind: MarkerKind::Cell, start: None, end: None, output_index: None };
+    let body = compose(&marker, &render_header(path, cell, &marker), text);
+    let allowed = match side {
+        Side::Left => &commentable.left,
+        Side::Right => &commentable.right,
+    };
+    let line = cell.json_lines.first().copied().filter(|l| allowed.contains(l));
+    NewThread { path: path.into(), side, line, start_line: None, body }
+}
+
 fn render_header(path: &str, cell: &Cell, marker: &Marker) -> String {
-    let (start, end) = (marker.start.unwrap_or(0), marker.end.unwrap_or(0));
-    let where_ = if start == end { format!("line {}", start + 1) } else { format!("lines {}–{}", start + 1, end + 1) };
+    let (start, end) = match marker.kind {
+        MarkerKind::Source => (marker.start.unwrap_or(0), marker.end.unwrap_or(0)),
+        _ => (0, cell.source.len().min(3).saturating_sub(1)),
+    };
+    let where_ = if marker.kind == MarkerKind::Cell {
+        "whole cell".to_string()
+    } else if start == end { format!("line {}", start + 1) } else { format!("lines {}–{}", start + 1, end + 1) };
     let old = if marker.side == Side::Left { " (old version)" } else { "" };
     let title = format!("**📓 cell {} · `{}` · {} · {}** — `{}`{}", cell.index + 1, cell.id, cell.cell_type.label(), where_, path, old);
     let lang = match cell.cell_type {

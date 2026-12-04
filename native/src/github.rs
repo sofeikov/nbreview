@@ -37,6 +37,7 @@ pub struct PrFile {
 
 #[derive(Debug, Clone)]
 pub struct Comment {
+    pub id: String,
     pub author: String,
     pub body: String,
     pub created_at: String,
@@ -45,6 +46,8 @@ pub struct Comment {
 
 #[derive(Debug, Clone)]
 pub struct Thread {
+    /// GraphQL node id; empty when read through REST.
+    pub id: String,
     pub path: String,
     pub line: Option<usize>,
     pub original_line: Option<usize>,
@@ -55,7 +58,7 @@ pub struct Thread {
     pub comments: Vec<Comment>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReviewEvent {
     Comment,
     Approve,
@@ -78,7 +81,10 @@ pub struct ReviewThreads {
     pub threads: Vec<Thread>,
     pub pending_review_id: Option<String>,
     pub viewer_is_author: bool,
+    pub viewer: String,
     pub viewed: HashMap<String, bool>,
+    /// False when read through REST: no replies, resolving or pending review.
+    pub writable: bool,
 }
 
 /// The token: `GH_TOKEN` or `GITHUB_TOKEN` first, then `gh auth token`.
@@ -201,17 +207,19 @@ impl GitHub {
         let mut after: Option<String> = None;
         loop {
             let data = self.graphql(
-                "query($o:String!,$r:String!,$n:Int!,$after:String){repository(owner:$o,name:$r){pullRequest(number:$n){
+                "query($o:String!,$r:String!,$n:Int!,$after:String){viewer{login} repository(owner:$o,name:$r){pullRequest(number:$n){
                   viewerDidAuthor
                   reviews(states:PENDING, first:10){nodes{id viewerDidAuthor}}
                   files(first:100){nodes{path viewerViewedState}}
                   reviewThreads(first:100, after:$after){pageInfo{hasNextPage endCursor} nodes{
-                    path line originalLine diffSide subjectType isResolved isOutdated
-                    comments(first:100){nodes{body createdAt author{login} pullRequestReview{state}}}}}}}}",
+                    id path line originalLine diffSide subjectType isResolved isOutdated
+                    comments(first:100){nodes{id body createdAt author{login} pullRequestReview{state}}}}}}}}",
                 json!({ "o": pr.owner, "r": pr.repo, "n": pr.number, "after": after }),
             )?;
             let p = &data["repository"]["pullRequest"];
             out.viewer_is_author = p["viewerDidAuthor"].as_bool().unwrap_or(false);
+            out.viewer = data["viewer"]["login"].as_str().unwrap_or_default().to_string();
+            out.writable = true;
             if out.pending_review_id.is_none() {
                 out.pending_review_id = p["reviews"]["nodes"]
                     .as_array()
@@ -229,6 +237,7 @@ impl GitHub {
                     .flatten()
                     .filter(|c| !c["pullRequestReview"].is_null())
                     .map(|c| Comment {
+                        id: c["id"].as_str().unwrap_or_default().into(),
                         author: c["author"]["login"].as_str().unwrap_or("ghost").into(),
                         body: c["body"].as_str().unwrap_or_default().into(),
                         created_at: c["createdAt"].as_str().unwrap_or_default().into(),
@@ -239,6 +248,7 @@ impl GitHub {
                     continue;
                 }
                 out.threads.push(Thread {
+                    id: t["id"].as_str().unwrap_or_default().into(),
                     path: t["path"].as_str().unwrap_or_default().into(),
                     line: t["line"].as_u64().map(|l| l as usize),
                     original_line: t["originalLine"].as_u64().map(|l| l as usize),
@@ -275,6 +285,7 @@ impl GitHub {
         let mut index: HashMap<u64, usize> = HashMap::new();
         for c in comments {
             let comment = Comment {
+                id: c["node_id"].as_str().unwrap_or_default().into(),
                 author: c["user"]["login"].as_str().unwrap_or("ghost").into(),
                 body: c["body"].as_str().unwrap_or_default().into(),
                 created_at: c["created_at"].as_str().unwrap_or_default().into(),
@@ -291,6 +302,7 @@ impl GitHub {
                 index.insert(id, out.threads.len());
             }
             out.threads.push(Thread {
+                id: String::new(),
                 path: c["path"].as_str().unwrap_or_default().into(),
                 line: c["line"].as_u64().map(|l| l as usize),
                 original_line: c["original_line"].as_u64().map(|l| l as usize),
@@ -318,13 +330,7 @@ impl GitHub {
     pub fn add_pending_comment(&self, pr: &PrInfo, pending: Option<String>, t: &NewThread) -> Result<String> {
         let review_id = match pending {
             Some(id) => id,
-            None => {
-                let data = self.graphql(
-                    "mutation($pr:ID!,$sha:GitObjectID!){addPullRequestReview(input:{pullRequestId:$pr,commitOID:$sha}){pullRequestReview{id}}}",
-                    json!({ "pr": pr.node_id, "sha": pr.head_sha }),
-                )?;
-                data["addPullRequestReview"]["pullRequestReview"]["id"].as_str().ok_or_else(|| anyhow!("no review id"))?.to_string()
-            }
+            None => self.start_review(pr)?,
         };
         let mut input = json!({
             "pullRequestReviewId": review_id,
@@ -345,6 +351,36 @@ impl GitHub {
             json!({ "input": input }),
         )?;
         Ok(review_id)
+    }
+
+    /// Adds a reply to the viewer's pending review, starting one when there is none.
+    pub fn add_pending_reply(&self, pr: &PrInfo, pending: Option<String>, thread_id: &str, body: &str) -> Result<String> {
+        let review_id = match pending {
+            Some(id) => id,
+            None => self.start_review(pr)?,
+        };
+        self.graphql(
+            "mutation($input:AddPullRequestReviewThreadReplyInput!){addPullRequestReviewThreadReply(input:$input){comment{id}}}",
+            json!({ "input": { "pullRequestReviewId": review_id, "pullRequestReviewThreadId": thread_id, "body": body } }),
+        )?;
+        Ok(review_id)
+    }
+
+    pub fn set_resolved(&self, thread_id: &str, resolved: bool) -> Result<()> {
+        let (mutation, input) = if resolved { ("resolveReviewThread", "ResolveReviewThreadInput") } else { ("unresolveReviewThread", "UnresolveReviewThreadInput") };
+        self.graphql(
+            &format!("mutation($input:{input}!){{{mutation}(input:$input){{thread{{id}}}}}}"),
+            json!({ "input": { "threadId": thread_id } }),
+        )?;
+        Ok(())
+    }
+
+    fn start_review(&self, pr: &PrInfo) -> Result<String> {
+        let data = self.graphql(
+            "mutation($pr:ID!,$sha:GitObjectID!){addPullRequestReview(input:{pullRequestId:$pr,commitOID:$sha}){pullRequestReview{id}}}",
+            json!({ "pr": pr.node_id, "sha": pr.head_sha }),
+        )?;
+        Ok(data["addPullRequestReview"]["pullRequestReview"]["id"].as_str().ok_or_else(|| anyhow!("no review id"))?.to_string())
     }
 
     pub fn submit_review(&self, pr: &PrInfo, pending: Option<&str>, event: ReviewEvent, body: &str) -> Result<()> {

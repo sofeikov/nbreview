@@ -2,5 +2,8 @@
 pub mod anchor;
 pub mod diff;
 pub mod json;
+pub mod latex;
+pub mod mdblocks;
 pub mod notebook;
 pub mod patch;
+pub mod words;

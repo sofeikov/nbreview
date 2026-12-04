@@ -220,36 +220,6 @@ fn longest_increasing(values: &[usize]) -> Vec<usize> {
     out
 }
 
-/// A unified patch of one cell with every line as context, so the whole cell shows.
-pub fn cell_patch(path: &str, pair: &CellPair) -> String {
-    let base_src = pair.base.as_ref().map(|c| c.source.as_slice()).unwrap_or_default();
-    let head_src = pair.head.as_ref().map(|c| c.source.as_slice()).unwrap_or_default();
-    let (old, new) = match pair.status {
-        CellStatus::Added => ("/dev/null".to_string(), format!("b/{path}")),
-        CellStatus::Removed => (format!("a/{path}"), "/dev/null".to_string()),
-        _ => (format!("a/{path}"), format!("b/{path}")),
-    };
-    let mut out = format!("diff --git a/{path} b/{path}\n--- {old}\n+++ {new}\n");
-    if pair.lines.is_empty() {
-        return out;
-    }
-    let start = |len: usize| if len == 0 { 0 } else { 1 };
-    out.push_str(&format!(
-        "@@ -{},{} +{},{} @@\n",
-        start(base_src.len()),
-        base_src.len(),
-        start(head_src.len()),
-        head_src.len()
-    ));
-    for op in &pair.lines {
-        match *op {
-            LineOp::Same { head, .. } => out.push_str(&format!(" {}\n", head_src[head])),
-            LineOp::Del { base } => out.push_str(&format!("-{}\n", base_src[base])),
-            LineOp::Add { head } => out.push_str(&format!("+{}\n", head_src[head])),
-        }
-    }
-    out
-}
 
 #[cfg(test)]
 mod tests {
@@ -294,11 +264,11 @@ mod tests {
     }
 
     #[test]
-    fn line_diff_and_patch() {
+    fn line_diff() {
         let a: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
         let b: Vec<String> = ["a", "x", "c"].iter().map(|s| s.to_string()).collect();
-        let pair = make_pair(Some(&cell("k", &["a", "b", "c"])), Some(&cell("k", &["a", "x", "c"])), false);
-        assert_eq!(diff_lines(&a, &b).len(), 4);
-        assert_eq!(cell_patch("p", &pair), "diff --git a/p b/p\n--- a/p\n+++ b/p\n@@ -1,3 +1,3 @@\n a\n-b\n+x\n c\n");
+        let ops = diff_lines(&a, &b);
+        assert_eq!(ops.len(), 4);
+        assert_eq!(ops[1], LineOp::Del { base: 1 });
     }
 }

@@ -7,7 +7,11 @@
 mod app;
 mod core;
 mod github;
+mod layout;
 mod model;
+mod syntax;
+mod theme;
+mod ui;
 
 use anyhow::{Context as _, Result, bail};
 use gpui_kit::component::Root;
@@ -31,6 +35,47 @@ fn parse_args() -> Result<Target> {
     }
 }
 
+gpui_kit::assets::icon_assets!(ExtraIcons, [Notebook, MessagesSquare, MessageSquare, MessageSquarePlus, GitPullRequest]);
+
+/// The kit's default icons and the few more this window uses.
+struct AppAssets;
+
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        match ExtraIcons.load(path)? {
+            Some(bytes) => Ok(Some(bytes)),
+            None => gpui_kit::assets::Assets.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut all = ExtraIcons.list(path)?;
+        all.extend(gpui_kit::assets::Assets.list(path)?);
+        Ok(all)
+    }
+}
+
+/// Dark Modern colours for the kit's own controls (text boxes, check boxes, radio buttons).
+fn set_theme(cx: &mut App) {
+    use gpui_kit::component::{Theme, ThemeMode};
+    Theme::change(ThemeMode::Dark, None, cx);
+    let t = Theme::global_mut(cx);
+    t.font_size = px(13.);
+    t.radius = px(4.);
+    t.background = theme::editor_bg();
+    t.foreground = theme::fg();
+    t.border = theme::input_border();
+    t.input = theme::input_border();
+    t.primary = theme::accent();
+    t.primary_hover = theme::button_hover();
+    t.primary_foreground = gpui_kit::white();
+    t.ring = theme::accent();
+    t.muted_foreground = theme::muted();
+    t.popover = theme::widget_bg();
+    t.selection = gpui_kit::rgba(0x264f78ff).into();
+    t.caret = theme::fg();
+}
+
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let target = parse_args()?;
@@ -46,8 +91,9 @@ fn main() -> Result<()> {
         Target::Local { .. } => None,
     };
 
-    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+    gpui_kit::application().with_assets(AppAssets).run(move |cx| {
         gpui_kit::init(cx);
+        set_theme(cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1500.), px(950.)), cx))),
             titlebar: Some(TitlebarOptions { title: Some("Notebook Review".into()), ..Default::default() }),
