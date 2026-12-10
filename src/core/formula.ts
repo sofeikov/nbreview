@@ -387,26 +387,42 @@ const KATEX_OPTIONS = {
   trust: (ctx: { command: string }) => ctx.command === '\\htmlClass',
 };
 
+/** Rendered formula diffs kept across live updates, least recently used first. */
+const diffFormulaCache = new Map<string, { left: string; right: string } | null>();
+const DIFF_FORMULA_CACHE_SIZE = 1000;
+
 /**
  * Renders two versions of a formula with the changed parts marked.
  * Returns undefined when the formulas cannot be diffed part by part.
  */
 export function diffFormula(oldTex: string, newTex: string, displayMode: boolean): { left: string; right: string } | undefined {
+  const key = `${displayMode ? '1' : '0'}\u0000${oldTex}\u0000${newTex}`;
+  const hit = diffFormulaCache.get(key);
+  if (hit !== undefined) {
+    diffFormulaCache.delete(key);
+    diffFormulaCache.set(key, hit);
+    return hit ?? undefined;
+  }
+  let result: { left: string; right: string } | null = null;
   try {
     const a = new FormulaParser(oldTex).parse();
     const b = new FormulaParser(newTex).parse();
     // Compare the parts, not the characters, so that `\alpha` counts as one part.
-    if (similarity(serSeq(a), serSeq(b)) < MIN_FORMULA_SIMILARITY) {
-      return undefined;
+    if (similarity(serSeq(a), serSeq(b)) >= MIN_FORMULA_SIMILARITY) {
+      const [l, r] = diffSeq(a, b);
+      result = {
+        left: katex.renderToString(l, { ...KATEX_OPTIONS, displayMode }),
+        right: katex.renderToString(r, { ...KATEX_OPTIONS, displayMode }),
+      };
     }
-    const [l, r] = diffSeq(a, b);
-    return {
-      left: katex.renderToString(l, { ...KATEX_OPTIONS, displayMode }),
-      right: katex.renderToString(r, { ...KATEX_OPTIONS, displayMode }),
-    };
   } catch {
-    return undefined;
+    result = null;
   }
+  if (diffFormulaCache.size >= DIFF_FORMULA_CACHE_SIZE) {
+    diffFormulaCache.delete(diffFormulaCache.keys().next().value!);
+  }
+  diffFormulaCache.set(key, result);
+  return result ?? undefined;
 }
 
 // Sequence alignment of the parts of two formulas ----------------------------------------------

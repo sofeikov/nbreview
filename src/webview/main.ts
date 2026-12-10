@@ -6,7 +6,7 @@ import { pickCommits, sameChoice, short, type RangeChoice } from '../core/range.
 import { identifierAt, type Identifier } from '../core/navigate.ts';
 import { REACTIONS, REACTION_NAMES, type ReactionContent } from '../core/reactions.ts';
 import { showsThread, type CommentFilter } from '../core/commentFilter.ts';
-import { alignAnchors, type AlignBlock } from '../core/align.ts';
+import { alignAnchors, alignPass, type AlignBlock } from '../core/align.ts';
 import { lineToY, yToLine, type LineMark } from '../core/scrollSync.ts';
 import { diffPixels, pairImages, type ImagePair } from './imageDiff.ts';
 import { button, h, icon, onThemeChange, restoreSelection, sanitize, saveSelection, setImageBase, timeAgo, type Child } from './dom.ts';
@@ -51,7 +51,7 @@ let threads: ThreadVM[] = [];
 let shown: ThreadVM[] = [];
 let panel: PanelState = { viewed: false, pending: 0, pendingList: [], pendingReview: false, comments: 'all' };
 // Another layer opens at this page's file when it changes it (the extension decides).
-const stack = stackControls(number => post({ type: 'openStackPr', number }), () => render(), () => [
+const stack = stackControls(number => post({ type: 'openStackPr', number }), () => renderToolbarOnly(), () => [
   h('kbd', { text: '[' }), h('kbd', { text: ']' }), h('span', { text: 'previous and next in the stack' }),
   button('Open the Overview', () => post({ type: 'openOverview' }), { class: 'link' }),
 ]);
@@ -99,6 +99,7 @@ let focusKey: string | undefined;
 let restoredScroll = false;
 
 const app = document.getElementById('app')!;
+let toolbarEl: HTMLElement | undefined;
 
 function post(msg: WebviewMessage): void {
   vscode.postMessage(msg);
@@ -132,7 +133,9 @@ function render(): void {
   // Before the frames are parked, which moves nodes of the page.
   const selected = saveSelection(app);
   parkFrames();
-  app.replaceChildren(renderToolbar(model), renderCells(model), h('div', { class: 'toast', id: 'toast' }));
+  cachedLineMarks = undefined;
+  toolbarEl = renderToolbar(model);
+  app.replaceChildren(toolbarEl, renderCells(model), h('div', { class: 'toast', id: 'toast' }));
   // Before the scroll position is restored: the diagrams drawn before go in at once, and the
   // frames of interactive outputs go back in their places.
   drawDiagrams(app);
@@ -155,6 +158,37 @@ function render(): void {
   }
   restoreSelection(app, selected);
   markSpot();
+}
+
+/** Redraws only the sticky toolbar (popovers, viewed state, range picker) without rebuilding the cells. */
+function renderToolbarOnly(): void {
+  if (!model) {
+    return;
+  }
+  if (!toolbarEl || !toolbarEl.isConnected) {
+    render();
+    return;
+  }
+  const prevHeight = toolbarEl.offsetHeight;
+  const active = document.activeElement as HTMLElement | null;
+  const inToolbar = !!active && toolbarEl.contains(active);
+  const savedKey = inToolbar ? active.dataset.focusKey : undefined;
+  const caret = inToolbar && active instanceof HTMLTextAreaElement ? active.selectionStart : undefined;
+  const next = renderToolbar(model);
+  toolbarEl.replaceWith(next);
+  toolbarEl = next;
+  if (savedKey) {
+    const el = toolbarEl.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(savedKey)}"]`);
+    if (el) {
+      el.focus({ preventScroll: true });
+      if (el instanceof HTMLTextAreaElement && caret !== undefined && caret !== null) {
+        el.setSelectionRange(caret, caret);
+      }
+    }
+  }
+  if (toolbarEl.offsetHeight !== prevHeight) {
+    scheduleChangeMap();
+  }
 }
 
 function renderToolbar(m: ViewModel): HTMLElement {
@@ -224,7 +258,7 @@ function renderToolbar(m: ViewModel): HTMLElement {
       pr && h('div', { class: 'submit-wrap' },
         button(
           h('span', {}, 'Submit review', panel.pending ? h('span', { class: 'count', text: String(panel.pending) }) : null, icon('chevron-down')),
-          () => { submitBox.open = !submitBox.open; render(); if (submitBox.open) { focus('submit-summary'); } },
+          () => { submitBox.open = !submitBox.open; renderToolbarOnly(); if (submitBox.open) { focus('submit-summary'); } },
           { class: 'primary', title: 'Send your pending comments as one review', 'aria-expanded': submitBox.open ? 'true' : 'false' },
         ),
         submitBox.open && renderSubmitBox()),
@@ -279,7 +313,7 @@ function quartoControl(): HTMLElement | false {
     ? `Quarto build: ${q.building}`
     : built ? 'Experimental: this page shows what a Quarto build of the document computed' : 'Experimental: build this document with Quarto to see what it computes';
   return h('div', { class: 'quarto-wrap' },
-    button([icon('beaker'), q.building ? 'Building…' : built ? 'Built' : null, icon('chevron-down')], () => { quartoOpen = !quartoOpen; render(); }, {
+    button([icon('beaker'), q.building ? 'Building…' : built ? 'Built' : null, icon('chevron-down')], () => { quartoOpen = !quartoOpen; renderToolbarOnly(); }, {
       class: `ghost quarto${built ? ' on' : ''}${q.building ? ' busy' : ''}`,
       title,
       'aria-haspopup': 'true',
@@ -305,7 +339,7 @@ function renderQuartoBox(q: NonNullable<PanelState['quarto']>): HTMLElement {
     q.building
       ? h('div', { class: 'quarto-busy', text: q.building })
       : h('div', { class: 'quarto-actions' },
-        button(all ? 'Build again' : built ? 'Build the other version' : 'Build with Quarto…', () => { quartoOpen = false; post({ type: 'buildQuarto' }); render(); }, { class: 'primary' }),
+        button(all ? 'Build again' : built ? 'Build the other version' : 'Build with Quarto…', () => { quartoOpen = false; post({ type: 'buildQuarto' }); renderToolbarOnly(); }, { class: 'primary' }),
         built && button('Remove', () => { post({ type: 'clearQuarto' }); }, { class: 'ghost', title: 'Show the document as it is without a build' })),
     h('div', { class: 'muted', text: `A build runs the ${q.local ? 'document' : 'pull request'}\u2019s code on this computer and can take a while. It asks before it starts.` }));
 }
@@ -348,7 +382,7 @@ function checksControl(m: ViewModel): HTMLElement | false {
   }
   const high = list.filter(f => f.severity === 'high').length;
   return h('div', { class: 'checks-wrap' },
-    button([icon(high ? 'shield' : 'warning'), `${list.length} check${list.length === 1 ? '' : 's'}`, icon('chevron-down')], () => { checksOpen = !checksOpen; render(); }, {
+    button([icon(high ? 'shield' : 'warning'), `${list.length} check${list.length === 1 ? '' : 's'}`, icon('chevron-down')], () => { checksOpen = !checksOpen; renderToolbarOnly(); }, {
       class: `ghost checks${high ? ' high' : ''}`,
       title: `${list.length} finding${list.length === 1 ? '' : 's'} in what this pull request adds${high ? `, ${high} of them possible keys or passwords` : ''}`,
       'aria-haspopup': 'true',
@@ -364,7 +398,7 @@ function renderChecksBox(list: Finding[]): HTMLElement {
       class: `finding-item ${f.severity}`,
       role: 'button',
       tabindex: '0',
-      onclick: () => { checksOpen = false; render(); revealFinding(f); },
+      onclick: () => { checksOpen = false; renderToolbarOnly(); revealFinding(f); },
     }, findingIcon(f), h('span', { class: 'finding-title', text: f.title }), h('span', { class: 'muted', text: findingPlace(f) }))),
     h('div', { class: 'muted', text: 'Keys are masked and never go into a comment. The nbreview.checks setting switches the checks off.' }));
 }
@@ -427,7 +461,7 @@ function commentControls(): HTMLElement | false {
       shown.length > 0 && button([icon('comment-discussion'), threadCount()], () => jumpThread(1), {
         title: 'Next comment (c). The count is of unresolved threads, out of all those shown.',
       }),
-      button([icon(filtering ? 'filter-filled' : 'filter'), hidden ? `${hidden} hidden` : null, icon('chevron-down')], () => { filterOpen = !filterOpen; render(); }, {
+      button([icon(filtering ? 'filter-filled' : 'filter'), hidden ? `${hidden} hidden` : null, icon('chevron-down')], () => { filterOpen = !filterOpen; renderToolbarOnly(); }, {
         class: filtering ? 'on' : '',
         title: `Comments: ${name}${hidden ? ` (${hidden} of ${threads.length} conversations hidden)` : ''}`,
         'aria-haspopup': 'true',
@@ -489,7 +523,7 @@ function openRange(open: boolean): void {
     commitList = { loading: true, head: panel.range?.head };
     post({ type: 'loadCommits' });
   }
-  render();
+  renderToolbarOnly();
 }
 
 function setRange(choice: RangeChoice, close: boolean): void {
@@ -500,7 +534,7 @@ function setRange(choice: RangeChoice, close: boolean): void {
     pickedChoice = choice;
     post({ type: 'setRange', choice });
   }
-  render();
+  renderToolbarOnly();
 }
 
 function renderRangeBox(): HTMLElement {
@@ -601,9 +635,9 @@ function renderSubmitBox(): HTMLElement {
     submitBox.sending = true;
     submitBox.error = undefined;
     post({ type: 'submitReview', event: submitBox.event, body: submitBox.text.trim() });
-    render();
+    renderToolbarOnly();
   };
-  const close = () => { submitBox.open = false; render(); };
+  const close = () => { submitBox.open = false; renderToolbarOnly(); };
   const area = textarea('submit-summary', submitBox.text, v => { submitBox.text = v; updateSubmitState(); }, send, close);
   area.placeholder = 'Leave a summary (optional)';
   // On the viewer's own pull request only Comment is open: the others say why they are greyed out.
@@ -626,7 +660,7 @@ function renderSubmitBox(): HTMLElement {
     h('div', { class: 'submit-options' }, ...options.map(([value, label, hint]) => {
       const note = ownNote(value);
       return h('label', { class: `option${submitBox.event === value ? ' on' : ''}${note ? ' disabled' : ''}`, title: note },
-        h('input', { type: 'radio', name: 'event', value, disabled: !!note, checked: submitBox.event === value, onchange: () => { submitBox.event = value; render(); focus('submit-summary'); } }),
+        h('input', { type: 'radio', name: 'event', value, disabled: !!note, checked: submitBox.event === value, onchange: () => { submitBox.event = value; renderToolbarOnly(); focus('submit-summary'); } }),
         h('span', {}, h('b', { text: label }), h('span', { class: 'muted', text: note ?? hint })));
     })),
     pendingList(close),
@@ -654,7 +688,7 @@ function pendingList(close: () => void): HTMLElement | null {
   return h('div', { class: 'pending-section' },
     h('button', {
       class: 'pending-toggle', type: 'button', 'aria-expanded': pendingOpen ? 'true' : 'false',
-      onclick: () => { pendingOpen = !pendingOpen; render(); },
+      onclick: () => { pendingOpen = !pendingOpen; renderToolbarOnly(); },
     }, icon(pendingOpen ? 'chevron-down' : 'chevron-right'), h('b', { text: 'Pending comments' }), h('span', { class: 'count', text: String(panel.pendingList.length) })),
     pendingOpen && h('div', { class: 'pending-list', 'aria-label': 'Your pending comments' },
     ...panel.pendingList.map(c => {
@@ -678,7 +712,7 @@ function discardButton(): HTMLButtonElement {
     if (btn.dataset.armed) {
       submitBox.open = false;
       post({ type: 'discardReview' });
-      render();
+      renderToolbarOnly();
     } else {
       btn.dataset.armed = '1';
       btn.classList.add('armed');
@@ -881,20 +915,83 @@ function buildRows(c: CellVM): Row[] {
   return rows;
 }
 
-function sourceThreads(c: CellVM, half: Half | undefined): ThreadVM[] {
-  if (!half) {
-    return [];
-  }
-  const id = half.side === 'LEFT' ? c.baseId : c.headId;
-  return shown.filter(t => t.anchor.kind === 'source' && t.anchor.side === half.side && t.anchor.cellId === id && (t.anchor.end ?? t.anchor.start) === half.line);
+interface SourceIndex {
+  leftThreads: Map<number, ThreadVM[]>;
+  rightThreads: Map<number, ThreadVM[]>;
+  leftComposers: Map<number, Composer[]>;
+  rightComposers: Map<number, Composer[]>;
+  findings: Map<number, Finding[]>;
 }
 
-function sourceComposers(c: CellVM, half: Half | undefined): Composer[] {
-  if (!half) {
-    return [];
+/** Pre-indexes a cell's source threads, composers and findings by line so rendering is linear in the line count. */
+function indexSource(c: CellVM): SourceIndex {
+  const push = <T>(map: Map<number, T[]>, line: number, item: T) => {
+    let list = map.get(line);
+    if (!list) {
+      list = [];
+      map.set(line, list);
+    }
+    list.push(item);
+  };
+  const idx: SourceIndex = {
+    leftThreads: new Map(),
+    rightThreads: new Map(),
+    leftComposers: new Map(),
+    rightComposers: new Map(),
+    findings: new Map(),
+  };
+  for (const t of shown) {
+    if (t.anchor.kind !== 'source') {
+      continue;
+    }
+    const line = t.anchor.end ?? t.anchor.start;
+    if (line === undefined) {
+      continue;
+    }
+    if (t.anchor.side === 'LEFT' && t.anchor.cellId === c.baseId) {
+      push(idx.leftThreads, line, t);
+    } else if (t.anchor.side === 'RIGHT' && t.anchor.cellId === c.headId) {
+      push(idx.rightThreads, line, t);
+    }
   }
-  const id = half.side === 'LEFT' ? c.baseId : c.headId;
-  return [...composers.values()].filter(x => x.anchor.kind === 'source' && x.anchor.side === half.side && x.anchor.cellId === id && (x.anchor.end ?? x.anchor.start) === half.line);
+  for (const x of composers.values()) {
+    if (x.anchor.kind !== 'source') {
+      continue;
+    }
+    const line = x.anchor.end ?? x.anchor.start;
+    if (line === undefined) {
+      continue;
+    }
+    if (x.anchor.side === 'LEFT' && x.anchor.cellId === c.baseId) {
+      push(idx.leftComposers, line, x);
+    } else if (x.anchor.side === 'RIGHT' && x.anchor.cellId === c.headId) {
+      push(idx.rightComposers, line, x);
+    }
+  }
+  for (const f of findingsOf(c)) {
+    if (f.kind === 'source' && f.line !== undefined) {
+      push(idx.findings, f.line, f);
+    }
+  }
+  return idx;
+}
+
+const EMPTY_THREADS: ThreadVM[] = [];
+const EMPTY_COMPOSERS: Composer[] = [];
+const EMPTY_FINDINGS: Finding[] = [];
+
+function sourceThreads(idx: SourceIndex, half: Half | undefined): ThreadVM[] {
+  if (!half) {
+    return EMPTY_THREADS;
+  }
+  return (half.side === 'LEFT' ? idx.leftThreads : idx.rightThreads).get(half.line) ?? EMPTY_THREADS;
+}
+
+function sourceComposers(idx: SourceIndex, half: Half | undefined): Composer[] {
+  if (!half) {
+    return EMPTY_COMPOSERS;
+  }
+  return (half.side === 'LEFT' ? idx.leftComposers : idx.rightComposers).get(half.line) ?? EMPTY_COMPOSERS;
 }
 
 function renderSource(c: CellVM): HTMLElement {
@@ -905,15 +1002,15 @@ function renderSource(c: CellVM): HTMLElement {
     body.append(h('div', { class: 'empty-cell', text: 'empty cell' }));
     return body;
   }
-  const marked = new Set(findingsOf(c).filter(f => f.kind === 'source').map(f => f.line));
+  const idx = indexSource(c);
   const hasAnchor = (r: Row) =>
-    sourceThreads(c, r.left).length + sourceThreads(c, r.right).length + sourceComposers(c, r.left).length + sourceComposers(c, r.right).length > 0
-    || (!!r.right && marked.has(r.right.line))
+    sourceThreads(idx, r.left).length + sourceThreads(idx, r.right).length + sourceComposers(idx, r.left).length + sourceComposers(idx, r.right).length > 0
+    || (!!r.right && idx.findings.has(r.right.line))
     || isSpotRow(c, r);
   // Removed code is rarely what a review is about: show its start and fold the rest.
   const removedKey = `${c.key}:removed`;
   if (c.status === 'removed' && rows.length > 12 && !ui.expanded[removedKey] && !rows.some(hasAnchor)) {
-    rows.slice(0, 6).forEach(r => appendRow(body, c, r));
+    rows.slice(0, 6).forEach(r => appendRow(body, c, r, idx, unified));
     const more = rows.length - 6;
     body.append(h('div', { class: 'fold-lines', role: 'button', tabindex: '0', onclick: () => { ui.expanded[removedKey] = true; persist(); render(); } },
       icon('unfold'), `${more} more removed line${more === 1 ? '' : 's'}`));
@@ -936,30 +1033,29 @@ function renderSource(c: CellVM): HTMLElement {
       const key = `${c.key}:${i}`;
       if (hidden >= 4 && !ui.expanded[key]) {
         for (let k = i; k < i + ctxBefore; k++) {
-          appendRow(body, c, rows[k]);
+          appendRow(body, c, rows[k], idx, unified);
         }
         body.append(h('div', { class: 'fold-lines', role: 'button', tabindex: '0', onclick: () => { ui.expanded[key] = true; persist(); render(); } },
           icon('unfold'), `${hidden} unchanged line${hidden === 1 ? '' : 's'}`));
         for (let k = j - ctxAfter; k < j; k++) {
-          appendRow(body, c, rows[k]);
+          appendRow(body, c, rows[k], idx, unified);
         }
         i = j;
         continue;
       }
       for (let k = i; k < Math.max(j, i + 1); k++) {
-        appendRow(body, c, rows[k]);
+        appendRow(body, c, rows[k], idx, unified);
       }
       i = Math.max(j, i + 1);
       continue;
     }
-    appendRow(body, c, rows[i]);
+    appendRow(body, c, rows[i], idx, unified);
     i++;
   }
   return body;
 }
 
-function appendRow(body: HTMLElement, c: CellVM, r: Row): void {
-  const unified = oneColumn(c);
+function appendRow(body: HTMLElement, c: CellVM, r: Row, idx: SourceIndex, unified: boolean): void {
   if (unified) {
     // In one column, unchanged lines take comments on the new version.
     const half = r.kind === 'del' ? r.left! : r.right!;
@@ -967,10 +1063,10 @@ function appendRow(body: HTMLElement, c: CellVM, r: Row): void {
     const row = h('div', { class: `row ${r.kind}` },
       h('span', { class: 'ln', text: old ?? '' }),
       h('span', { class: 'ln', text: r.kind === 'del' ? '' : r.right?.number ?? '' }),
-      halfCells(c, half, false));
+      halfCells(c, half, false, idx));
     body.append(row);
-    const ts = [...sourceThreads(c, half), ...(r.kind === 'same' ? sourceThreads(c, r.left) : [])];
-    const cs = sourceComposers(c, half);
+    const ts = r.kind === 'same' ? [...sourceThreads(idx, half), ...sourceThreads(idx, r.left)] : sourceThreads(idx, half);
+    const cs = sourceComposers(idx, half);
     if (ts.length || cs.length) {
       body.append(h('div', { class: 'thread-row' }, h('div', { class: 'thread-col full' }, ...ts.map(renderThread), ...cs.map(renderComposer))));
     }
@@ -978,20 +1074,20 @@ function appendRow(body: HTMLElement, c: CellVM, r: Row): void {
   }
   const row = h('div', { class: `row ${r.kind}` },
     r.left ? h('span', { class: 'ln', text: r.left.number }) : h('span', { class: 'ln blank' }),
-    r.left ? halfCells(c, r.left, true) : h('div', { class: 'code blank' }),
+    r.left ? halfCells(c, r.left, true, idx) : h('div', { class: 'code blank' }),
     r.right ? h('span', { class: 'ln', text: r.right.number }) : h('span', { class: 'ln blank' }),
-    r.right ? halfCells(c, r.right, true) : h('div', { class: 'code blank' }));
+    r.right ? halfCells(c, r.right, true, idx) : h('div', { class: 'code blank' }));
   body.append(row);
-  const left = [...sourceThreads(c, r.left).map(renderThread), ...sourceComposers(c, r.left).map(renderComposer)];
-  const right = [...sourceThreads(c, r.right).map(renderThread), ...sourceComposers(c, r.right).map(renderComposer)];
+  const left = [...sourceThreads(idx, r.left).map(renderThread), ...sourceComposers(idx, r.left).map(renderComposer)];
+  const right = [...sourceThreads(idx, r.right).map(renderThread), ...sourceComposers(idx, r.right).map(renderComposer)];
   if (left.length || right.length) {
     body.append(h('div', { class: 'thread-row' }, h('div', { class: 'thread-col' }, ...left), h('div', { class: 'thread-col' }, ...right)));
   }
 }
 
-function halfCells(c: CellVM, half: Half, split: boolean): HTMLElement {
+function halfCells(c: CellVM, half: Half, split: boolean, idx: SourceIndex): HTMLElement {
   const cellId = half.side === 'LEFT' ? c.baseId : c.headId;
-  const lineFindings = half.side === 'RIGHT' ? findingsOf(c).filter(f => f.kind === 'source' && f.line === half.line) : [];
+  const lineFindings = half.side === 'RIGHT' ? idx.findings.get(half.line) ?? EMPTY_FINDINGS : EMPTY_FINDINGS;
   const marked = lineFindings.length ? ` has-finding ${lineFindings.some(f => f.severity === 'high') ? 'high' : 'low'}` : '';
   const code = h('div', { class: `code ${half.kind}${split ? ` side-${half.side}` : ''}${marked}`, data: { side: half.side, line: half.line, cell: cellId } });
   if (lineFindings.length) {
@@ -1163,6 +1259,7 @@ function alignBlocks(parent: HTMLElement, parentIndex = -1, out: { el: HTMLEleme
 }
 
 function realignDue(): void {
+  let did = false;
   for (const [wrap, pair] of alignedPairs) {
     if (!wrap.isConnected) {
       alignedPairs.delete(wrap);
@@ -1170,17 +1267,25 @@ function realignDue(): void {
       alignObserver.unobserve(pair.head);
     } else if (alignDue.has(wrap)) {
       realign(pair.base, pair.head, pair.gaps);
+      did = true;
     }
   }
   alignDue.clear();
+  if (did) {
+    cachedLineMarks = undefined;
+  }
 }
 
 /**
- * Sets the gaps' heights, from the top: each anchor block starts as low as its partner. A gap
- * stops the margins around it from collapsing, so its height is corrected once after it is set.
- * When the columns are stacked (a narrow page) there are no gaps.
+ * Sets the gaps' heights, from the top: each anchor block starts as low as its partner. All block
+ * tops are read in one pass and all gap heights written in one pass (at most 4 passes for
+ * margin-collapse corrections) instead of forcing a full layout per gap. When the columns are
+ * stacked (a narrow page) there are no gaps.
  */
 function realign(base: HTMLElement, head: HTMLElement, gaps: AlignGap[]): void {
+  const n = gaps.length;
+  const bh = new Float64Array(n);
+  const hh = new Float64Array(n);
   for (const g of gaps) {
     g.baseGap.style.height = g.headGap.style.height = '0px';
   }
@@ -1188,27 +1293,34 @@ function realign(base: HTMLElement, head: HTMLElement, gaps: AlignGap[]): void {
     return;
   }
   // The end of a column is the bottom of its last gap.
-  const top = (el: HTMLElement | undefined, gap: HTMLElement) => (el ? el.getBoundingClientRect().top : gap.getBoundingClientRect().bottom);
-  const height = (el: HTMLElement) => parseFloat(el.style.height);
-  for (const g of gaps) {
-    // Lower the higher block: shrink the gap above the lower one if it has one, or grow its own.
-    // A shift smaller than the margins a gap stops collapsing can't be made exactly; it is left.
-    for (let pass = 0; pass < 4; pass++) {
-      const d = top(g.head, g.headGap) - top(g.base, g.baseGap);
-      if (Math.abs(d) < 0.5) {
-        break;
+  const baseTops = new Float64Array(n);
+  const headTops = new Float64Array(n);
+  const prevB = new Float64Array(n);
+  const prevH = new Float64Array(n);
+  for (let pass = 0; pass < 4; pass++) {
+    for (let i = 0; i < n; i++) {
+      const g = gaps[i];
+      baseTops[i] = g.base ? g.base.getBoundingClientRect().top : g.baseGap.getBoundingClientRect().bottom;
+      headTops[i] = g.head ? g.head.getBoundingClientRect().top : g.headGap.getBoundingClientRect().bottom;
+    }
+    if (!alignPass(baseTops, headTops, bh, hh)) {
+      break;
+    }
+    for (let i = 0; i < n; i++) {
+      if (bh[i] !== prevB[i]) {
+        gaps[i].baseGap.style.height = `${bh[i]}px`;
+        prevB[i] = bh[i];
       }
-      const [low, high] = d > 0 ? [g.headGap, g.baseGap] : [g.baseGap, g.headGap];
-      if (height(low) > 0) {
-        low.style.height = `${Math.max(0, height(low) - Math.abs(d))}px`;
-      } else {
-        high.style.height = `${height(high) + Math.abs(d)}px`;
+      if (hh[i] !== prevH[i]) {
+        gaps[i].headGap.style.height = `${hh[i]}px`;
+        prevH[i] = hh[i];
       }
     }
-    // A thin gap is from the blocks' heights, not from blocks of one version: it isn't hatched.
-    for (const x of [g.baseGap, g.headGap]) {
-      x.classList.toggle('thin', height(x) < 12);
-    }
+  }
+  // A thin gap is from the blocks' heights, not from blocks of one version: it isn't hatched.
+  for (let i = 0; i < n; i++) {
+    gaps[i].baseGap.classList.toggle('thin', bh[i] < 12);
+    gaps[i].headGap.classList.toggle('thin', hh[i] < 12);
   }
 }
 
@@ -1971,12 +2083,18 @@ function textRange(el: HTMLElement, start: number, end: number): Range | undefin
 const highlights = (globalThis as unknown as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
 const HighlightClass = (globalThis as unknown as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
 
+let navTargetActive = false;
+
 function showNavTarget(e: MouseEvent | undefined): void {
   // Only while the page has the focus: without it, the page gets no key events and can't see
   // Ctrl released, so the mark would stay until the mouse moves. Ctrl+click works either way.
   const t = e && navKey(e) && document.hasFocus() ? navTarget(e) : undefined;
+  if (!t && !navTargetActive) {
+    return;
+  }
   const range = t && textRange(t.textEl, t.id.start, t.id.end);
-  document.body.classList.toggle('nav-target', !!range);
+  navTargetActive = !!range;
+  document.body.classList.toggle('nav-target', navTargetActive);
   if (highlights && HighlightClass) {
     if (range) {
       highlights.set('nav-target', new HighlightClass(range));
@@ -2030,6 +2148,8 @@ const MAP_LANES: [lane: string, selector: string][] = [
 ];
 
 let mapQueued = false;
+let mapViewFrame = 0;
+let mapScale = 0;
 
 function scheduleChangeMap(): void {
   if (!mapQueued) {
@@ -2042,17 +2162,20 @@ function scheduleChangeMap(): void {
 }
 
 function drawChangeMap(): void {
-  const top = app.querySelector<HTMLElement>('.toolbar')?.offsetHeight ?? 0;
+  cachedLineMarks = undefined;
+  const top = toolbarEl?.offsetHeight ?? 0;
   const pageHeight = document.documentElement.scrollHeight;
   changeMap.style.top = `${top}px`;
   const scrolls = pageHeight > window.innerHeight + 8;
   document.body.classList.toggle('with-map', scrolls);
   const height = changeMap.clientHeight;
   if (!scrolls || !height) {
+    mapScale = 0;
     changeMap.replaceChildren();
     return;
   }
   const scale = height / pageHeight;
+  mapScale = scale;
   const marks: HTMLElement[] = [];
   for (const [lane, selector] of MAP_LANES) {
     // Page positions of the marks, joined when they would touch on the map.
@@ -2082,17 +2205,25 @@ function drawChangeMap(): void {
 }
 
 function moveMapView(): void {
-  const scale = changeMap.clientHeight / document.documentElement.scrollHeight;
-  mapView.style.top = `${window.scrollY * scale}px`;
+  mapViewFrame = 0;
+  const scale = mapScale || (changeMap.clientHeight / document.documentElement.scrollHeight);
+  if (!scale) {
+    return;
+  }
+  mapView.style.transform = `translateY(${window.scrollY * scale}px)`;
   mapView.style.height = `${window.innerHeight * scale}px`;
 }
 
 changeMap.addEventListener('click', e => {
-  const scale = changeMap.clientHeight / document.documentElement.scrollHeight;
+  const scale = mapScale || (changeMap.clientHeight / document.documentElement.scrollHeight);
   const y = e.clientY - changeMap.getBoundingClientRect().top;
   window.scrollTo({ top: y / scale - window.innerHeight / 2, behavior: 'smooth' });
 });
-window.addEventListener('scroll', moveMapView, { passive: true });
+window.addEventListener('scroll', () => {
+  if (!mapViewFrame) {
+    mapViewFrame = requestAnimationFrame(moveMapView);
+  }
+}, { passive: true });
 window.addEventListener('resize', scheduleChangeMap);
 // Plots and maths change the page's height after it is drawn.
 new ResizeObserver(scheduleChangeMap).observe(app);
@@ -2133,20 +2264,27 @@ function jumpThread(dir: 1 | -1): void {
 // top-level blocks of the new version carry their source lines (`data-src`), and a line between
 // two blocks' first lines maps to a height between their tops.
 
+let cachedLineMarks: LineMark[] | undefined;
+
 /** The top-level blocks of the new version, with their first source line and their top on the page. */
 function lineMarks(): LineMark[] {
+  if (cachedLineMarks) {
+    return cachedLineMarks;
+  }
   const col = app.querySelector<HTMLElement>('.md-col.side-RIGHT');
   if (!col) {
     return [];
   }
+  const scrollY = window.scrollY;
   const marks: LineMark[] = [];
   for (const el of col.querySelectorAll<HTMLElement>(':scope > [data-src]')) {
     const line = Number(el.dataset.src!.split('-')[0]);
-    const top = el.getBoundingClientRect().top + window.scrollY;
+    const top = el.getBoundingClientRect().top + scrollY;
     if (Number.isFinite(line) && (!marks.length || line > marks.at(-1)!.line)) {
       marks.push({ line, top });
     }
   }
+  cachedLineMarks = marks;
   return marks;
 }
 
@@ -2182,7 +2320,7 @@ window.addEventListener('scroll', () => {
 
 /** Height of the sticky toolbar, which wraps onto two rows in narrow editors. */
 function toolbarHeight(): number {
-  return (app.querySelector<HTMLElement>('.toolbar')?.offsetHeight ?? 50) + 10;
+  return (toolbarEl?.offsetHeight ?? 50) + 10;
 }
 
 function isSpotCell(c: CellVM): boolean {
@@ -2198,13 +2336,15 @@ function isSpotRow(c: CellVM, r: Row): boolean {
  * with the name on it marked for a moment. Without its line (a Markdown cell shown rendered), the
  * cell.
  */
-function showSpot(): void {
+function showSpot(redraw = true): void {
   if (!model || !spot?.pending) {
     return;
   }
   spot.pending = false;
   const at = spot.at;
-  render();
+  if (redraw) {
+    render();
+  }
   const code = app.querySelector<HTMLElement>(`.code[data-cell="${CSS.escape(at.cellId)}"][data-side="${at.side}"][data-line="${at.line}"]`);
   const card = app.querySelector<HTMLElement>(`section.cell[data-${at.side === 'RIGHT' ? 'head' : 'base'}="${CSS.escape(at.cellId)}"]`);
   if (!code) {
@@ -2227,7 +2367,8 @@ function showThread(): void {
   if (!model || !want) {
     return;
   }
-  if (!threads.some(t => t.id === want.id)) {
+  const target = threads.find(t => t.id === want.id);
+  if (!target) {
     if (Date.now() > want.until) {
       wantedThread = undefined;
       toast('That comment isn’t on this page.');
@@ -2235,9 +2376,12 @@ function showThread(): void {
     return;
   }
   wantedThread = undefined;
+  const wasOpen = ui.threadOpen[want.id] ?? !target.resolved;
   ui.threadOpen[want.id] = true;
   persist();
-  render();
+  if (!wasOpen) {
+    render();
+  }
   const el = app.querySelector<HTMLElement>(`.thread[data-thread="${CSS.escape(want.id)}"]`);
   if (el) {
     reveal(el);
@@ -2338,25 +2482,30 @@ window.addEventListener('click', e => {
 }, true);
 
 window.addEventListener('mousedown', e => {
-  if (filterOpen && !(e.target as HTMLElement).closest('.filter-wrap')) {
+  const target = e.target as HTMLElement;
+  let closed = false;
+  if (filterOpen && !target.closest('.filter-wrap')) {
     filterOpen = false;
-    render();
+    closed = true;
   }
-  if (checksOpen && !(e.target as HTMLElement).closest('.checks-wrap')) {
+  if (checksOpen && !target.closest('.checks-wrap')) {
     checksOpen = false;
-    render();
+    closed = true;
   }
-  if (rangeOpen && !(e.target as HTMLElement).closest('.range-wrap')) {
+  if (rangeOpen && !target.closest('.range-wrap')) {
     rangeOpen = false;
-    render();
+    closed = true;
   }
-  if (quartoOpen && !(e.target as HTMLElement).closest('.quarto-wrap')) {
+  if (quartoOpen && !target.closest('.quarto-wrap')) {
     quartoOpen = false;
-    render();
+    closed = true;
   }
-  if (submitBox.open && !submitBox.sending && !(e.target as HTMLElement).closest('.submit-wrap')) {
+  if (submitBox.open && !submitBox.sending && !target.closest('.submit-wrap')) {
     submitBox.open = false;
-    render();
+    closed = true;
+  }
+  if (closed) {
+    renderToolbarOnly();
   }
 });
 
@@ -2367,7 +2516,7 @@ window.addEventListener('keydown', e => {
     checksOpen = false;
     rangeOpen = false;
     quartoOpen = false;
-    render();
+    renderToolbarOnly();
     return;
   }
   if (target.closest('textarea, input') || e.ctrlKey || e.metaKey || e.altKey) {
@@ -2418,6 +2567,45 @@ onThemeChange(render);
 
 initFrames(scripts => post({ type: 'outputScripts', scripts }));
 
+function applyThreads(next: ThreadVM[]): void {
+  threads = next;
+  // Comments that were being saved are now part of the threads.
+  for (const [key, x] of composers) {
+    if (x.saving) {
+      composers.delete(key);
+    }
+  }
+  for (const [key, r] of replies) {
+    if (r.saving) {
+      replies.delete(key);
+    }
+  }
+  for (const [key, e] of edits) {
+    if (e.saving) {
+      edits.delete(key);
+    }
+  }
+  resolving.clear();
+}
+
+/** Updates `panel` and returns whether anything inside the cells (not just the toolbar) changed. */
+function applyState(next: PanelState): boolean {
+  pickedChoice = undefined;
+  // New commits were pushed (or the branch was rewritten): the list is out of date.
+  if (next.range && (commitList.commits || commitList.loading) && commitList.head !== next.range.head) {
+    commitList = {};
+  }
+  const prev = panel;
+  panel = next;
+  if (rangeOpen && !commitList.commits && !commitList.loading && !commitList.error) {
+    commitList = { loading: true, head: panel.range?.head };
+    post({ type: 'loadCommits' });
+  }
+  return (prev.comments !== panel.comments && threads.length > 0)
+    || (prev.local?.branch !== panel.local?.branch || !!prev.local !== !!panel.local)
+    || ((composers.size > 0 || replies.size > 0) && (prev.pendingReview !== panel.pendingReview || !!prev.pending !== !!panel.pending));
+}
+
 window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
   // A script of the pull request, in the frame of an interactive output, can post here too.
   if (fromOutputFrame(event)) {
@@ -2432,13 +2620,19 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       // A local diff's panel follows the active diff editor: another file starts at its top.
       const other = !!model && model.path !== msg.model.path;
       model = msg.model;
+      if (msg.threads) {
+        applyThreads(msg.threads);
+      }
+      if (msg.state) {
+        applyState(msg.state);
+      }
       setImageBase(model.local?.imageBase);
       document.body.dataset.path = model.path;
       render();
       if (other) {
         window.scrollTo(0, 0);
       }
-      showSpot();
+      showSpot(false);
       showThread();
       if (model.local) {
         post({ type: 'drawn' });
@@ -2456,24 +2650,10 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       setTimeout(showThread, 4100);
       break;
     case 'threads':
-      threads = msg.threads;
-      // Comments that were being saved are now part of the threads.
-      for (const [key, x] of composers) {
-        if (x.saving) {
-          composers.delete(key);
-        }
+      applyThreads(msg.threads);
+      if (msg.state) {
+        applyState(msg.state);
       }
-      for (const [key, r] of replies) {
-        if (r.saving) {
-          replies.delete(key);
-        }
-      }
-      for (const [key, e] of edits) {
-        if (e.saving) {
-          edits.delete(key);
-        }
-      }
-      resolving.clear();
       render();
       showThread();
       break;
@@ -2488,21 +2668,15 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       // for again the next time the picker opens.
       if (!panel.range || msg.head === panel.range.head) {
         commitList = msg.error ? { error: msg.error } : { commits: msg.commits, head: msg.head };
-        render();
+        renderToolbarOnly();
       }
       break;
     case 'state':
-      pickedChoice = undefined;
-      // New commits were pushed (or the branch was rewritten): the list is out of date.
-      if (msg.state.range && (commitList.commits || commitList.loading) && commitList.head !== msg.state.range.head) {
-        commitList = {};
+      if (applyState(msg.state)) {
+        render();
+      } else {
+        renderToolbarOnly();
       }
-      panel = msg.state;
-      if (rangeOpen && !commitList.commits && !commitList.loading && !commitList.error) {
-        commitList = { loading: true, head: panel.range?.head };
-        post({ type: 'loadCommits' });
-      }
-      render();
       break;
     case 'plan': {
       const key = planRequests.get(msg.requestId);
@@ -2533,7 +2707,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       } else {
         submitBox.error = msg.message;
       }
-      render();
+      renderToolbarOnly();
       break;
     case 'error':
       for (const x of composers.values()) {

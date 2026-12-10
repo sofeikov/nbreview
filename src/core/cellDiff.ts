@@ -118,8 +118,12 @@ export interface NotebookChanges {
 }
 
 export function notebookChanges(base: NbCell[], head: NbCell[]): NotebookChanges {
+  return notebookChangesFromPairs(diffCells(base, head));
+}
+
+export function notebookChangesFromPairs(pairs: CellPair[]): NotebookChanges {
   const c: NotebookChanges = { additions: 0, deletions: 0, sourceCells: 0, outputCells: 0 };
-  for (const p of diffCells(base, head)) {
+  for (const p of pairs) {
     c.additions += p.lines.filter(l => l.op === 'add').length;
     c.deletions += p.lines.filter(l => l.op === 'del').length;
     if (p.sourceChanged) {

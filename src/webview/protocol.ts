@@ -255,8 +255,8 @@ export interface CommitVM extends PrCommit {
 }
 
 export type HostMessage =
-  | { type: 'model'; model: ViewModel }
-  | { type: 'threads'; threads: ThreadVM[] }
+  | { type: 'model'; model: ViewModel; threads?: ThreadVM[]; state?: PanelState }
+  | { type: 'threads'; threads: ThreadVM[]; state?: PanelState }
   | { type: 'state'; state: PanelState }
   | { type: 'plan'; requestId: number; describe: string }
   | { type: 'reveal'; cellKey: string }

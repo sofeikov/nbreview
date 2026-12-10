@@ -203,6 +203,11 @@ The core does not use the VS Code API and is in `src/core/`:
 
 ## Changelog
 
+### 0.46.1
+- **Smoother review page and live edits.** Opening toolbar menus, toggling Viewed and loading updates no longer rebuild the whole page; initial loads and live edits draw once instead of two or three times; side-by-side Markdown alignment batches its measurements instead of forcing a layout per paragraph; and scrolling and pointer hover do less work on large files.
+- **Faster live updates on formula-heavy and Quarto files.** Part-by-part formula diffs, parsed BibTeX bibliographies and local Quarto project files are cached across edits, and unchanged notebook outputs are no longer sent twice to the review page.
+- **Faster pull request opening.** Stack detection runs in the background after the pull request opens, and `.py` files are no longer fetched eagerly when a pull request has no notebooks.
+
 ### 0.46.0
 - **Images in the local rendered diff and the preview.** An image with a relative path, such as `![](figures/plot.png)`, shows from the working tree, on both sides of the diff.
 - **Faster live updates.** The rendered diff and the preview update 100 ms after you stop typing, not 300 ms, and each formula is rendered once and kept. While you type in a long document, the page shows the latest text and doesn't fall behind.

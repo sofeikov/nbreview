@@ -6,7 +6,7 @@ import { buildReviewDoc, docLineForSource, type ReviewDoc } from './core/reviewD
 import { parsePatch, type CommentableLines } from './core/patch.ts';
 import { locateNotebookThread, matchExportedLine, nbdevSourceForLine, type Side } from './core/anchor.ts';
 import { locateFileThread } from './core/fileComments.ts';
-import { diffCells, notebookChanges, type NotebookChanges } from './core/cellDiff.ts';
+import { diffCells, notebookChangesFromPairs, type CellPair, type NotebookChanges } from './core/cellDiff.ts';
 import { checkFile, checkNotebook, patchLines, type Finding } from './core/checks.ts';
 import type { PrCommit } from './core/range.ts';
 import type { Stack } from './core/stack.ts';
@@ -87,6 +87,7 @@ export class ReviewSession {
   private readonly docs = new Map<string, Promise<ReviewDoc>>();
   private commitList?: Promise<PrCommit[]>;
   private readonly history = new Map<string, Promise<Set<string>>>();
+  private readonly cellDiffs = new Map<string, CellPair[]>();
   private readonly changes = new Map<string, NotebookChanges>();
   private readonly checks = new Map<string, Finding[]>();
   private readonly raw = new Map<string, Promise<Uint8Array | undefined>>();
@@ -118,11 +119,19 @@ export class ReviewSession {
     await Promise.all([
       session.loadFiles(),
       session.loadChangesSinceReview(),
-      // A stack that can't be read leaves the pull request without the stack controls.
-      gh.getStack(pr).then(s => (session.stack = s), () => undefined),
     ]);
     await session.placeThreads(found.threads, found.pendingReviewId);
     return session;
+  }
+
+  /**
+   * Loads the stack this pull request belongs to, if any. Called in the background after the PR
+   * opens so the stack lookup (which can paginate open PRs) doesn't delay showing the files.
+   */
+  async loadStack(): Promise<Stack | undefined> {
+    const stack = await this.gh.getStack(this.pr).catch(() => undefined);
+    this.stack = stack;
+    return stack;
   }
 
   /** Works out which files changed after the viewer's last review. */
@@ -143,15 +152,29 @@ export class ReviewSession {
     }
   }
 
-  /** What changed in a notebook's cells (worked out once). */
-  notebookChanges(nbPath: string): NotebookChanges | undefined {
+  /** Cell-by-cell diff of a notebook, cached so changes and hygiene checks share one pass. */
+  private diffOf(nbPath: string): CellPair[] | undefined {
     const entry = this.notebooks.get(nbPath);
     if (!entry) {
       return undefined;
     }
+    let pairs = this.cellDiffs.get(nbPath);
+    if (!pairs) {
+      pairs = diffCells(entry.base.notebook.cells, entry.head.notebook.cells);
+      this.cellDiffs.set(nbPath, pairs);
+    }
+    return pairs;
+  }
+
+  /** What changed in a notebook's cells (worked out once). */
+  notebookChanges(nbPath: string): NotebookChanges | undefined {
+    const pairs = this.diffOf(nbPath);
+    if (!pairs) {
+      return undefined;
+    }
     let c = this.changes.get(nbPath);
     if (!c) {
-      c = notebookChanges(entry.base.notebook.cells, entry.head.notebook.cells);
+      c = notebookChangesFromPairs(pairs);
       this.changes.set(nbPath, c);
     }
     return c;
@@ -165,10 +188,10 @@ export class ReviewSession {
   findings(path: string): Finding[] {
     let found = this.checks.get(path);
     if (!found) {
-      const entry = this.notebooks.get(path);
+      const pairs = this.diffOf(path);
       const file = this.files.find(f => f.filename === path);
-      if (entry) {
-        found = checkNotebook(diffCells(entry.base.notebook.cells, entry.head.notebook.cells));
+      if (pairs) {
+        found = checkNotebook(pairs);
       } else if (file && file.status !== 'removed') {
         const { added, removed } = patchLines(file.patch);
         found = checkFile(path, removed, added);
@@ -291,6 +314,7 @@ export class ReviewSession {
   }
 
   private async loadFiles(): Promise<void> {
+    const hasNotebooks = this.files.some(isNotebook);
     await pool(this.files, 16, async file => {
       if (isNotebook(file)) {
         const [baseText, headText] = await Promise.all([this.content(file.filename, 'LEFT'), this.content(file.filename, 'RIGHT')]);
@@ -317,7 +341,11 @@ export class ReviewSession {
       } else {
         let generated = file.filename.endsWith('/_modidx.py');
         let sourceNotebook: string | undefined;
-        if (!generated && file.filename.endsWith('.py')) {
+        // nbdev-generated modules only map to notebooks in this PR, so skip fetching .py files
+        // when the PR has no notebooks (or when an added file's patch has no nbdev header).
+        const maybeGenerated = hasNotebooks && !generated && file.filename.endsWith('.py')
+          && !(file.status === 'added' && file.patch !== undefined && !file.patch.includes(GENERATED_HEADER));
+        if (maybeGenerated) {
           const text = await this.content(file.filename, file.status === 'removed' ? 'LEFT' : 'RIGHT');
           generated = !!text?.startsWith(GENERATED_HEADER);
           const m = generated ? /File to edit: (\S+\.ipynb)/.exec(text!.slice(0, 300)) : null;

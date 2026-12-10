@@ -317,3 +317,39 @@ test('the title is changed with updatePullRequest', async () => {
     fake.restore();
   }
 });
+
+import { ReviewSession } from '../src/session.ts';
+
+test('ReviewSession.load skips stack lookup and .py content fetches when there are no notebooks', async () => {
+  const fetched: string[] = [];
+  let stackCalls = 0;
+  const gh = {
+    getPr: async () => ({
+      owner: 'o', repo: 'r', number: 7, nodeId: 'PR_7', title: 't', url: 'u', author: 'a',
+      baseRef: 'main', headRef: 'feat', baseSha: 'b'.repeat(40), headSha: 'h'.repeat(40), commits: 1,
+    }),
+    listFiles: async () => [
+      { filename: 'src/app.py', status: 'modified' as const, additions: 2, deletions: 1, patch: '@@ -1 +1 @@\n-x=1\n+x=2' },
+      { filename: 'src/new.py', status: 'added' as const, additions: 1, deletions: 0, patch: '@@ -0,0 +1 @@\n+print(1)' },
+    ],
+    getThreads: async () => ({ threads: [], pendingReviewId: undefined, viewerIsAuthor: false }),
+    getViewed: async () => ({ viewed: new Map<string, boolean>(), dismissed: new Set<string>() }),
+    lastReview: async () => undefined,
+    getBytes: async (_o: string, _r: string, path: string) => {
+      fetched.push(path);
+      return new TextEncoder().encode('print(1)\n');
+    },
+    getStack: async () => {
+      stackCalls++;
+      return { base: 'main', prs: [{ number: 6, title: 'a', state: 'open' as const, headRef: 'f1', baseRef: 'main' }, { number: 7, title: 'b', state: 'open' as const, headRef: 'feat', baseRef: 'f1' }] };
+    },
+  } as unknown as GitHub;
+  const session = await ReviewSession.load(gh, 'o', 'r', 7);
+  assert.deepEqual(fetched, [], 'no .py file downloaded when the PR has no notebooks');
+  assert.equal(stackCalls, 0, 'stack lookup does not block PR load');
+  assert.equal(session.stack, undefined);
+  const stack = await session.loadStack();
+  assert.equal(stackCalls, 1);
+  assert.equal(stack?.prs.length, 2);
+  assert.equal(session.stack, stack);
+});

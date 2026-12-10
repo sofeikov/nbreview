@@ -492,3 +492,17 @@ test('local preview: one Quarto file renders once, unchanged, with its cross-ref
   assert.equal(vm.cells[0].baseHtml, undefined);
   assert.match(vm.cells[0].headHtml!, /href="#sec-intro"/);
 });
+
+test('unchanged notebook outputs are not duplicated in baseOutputs', () => {
+  const same = entry(fx('small.head.ipynb'), fx('small.head.ipynb'), '');
+  const demo = buildViewModel(same, { number: 1, title: 't', url: 'u' }).cells.find(c => c.key === 'demo')!;
+  assert.equal(demo.outputsChanged, false);
+  assert.deepEqual(demo.baseOutputs, []);
+  assert.ok(demo.headOutputs.length > 0);
+  // Changed outputs still carry both sides for comparison.
+  const diff = entry(fx('small.base.ipynb'), fx('small.head.ipynb'), fx('small.patch'));
+  const changed = buildViewModel(diff, { number: 1, title: 't', url: 'u' }).cells.find(c => c.key === 'demo')!;
+  assert.equal(changed.outputsChanged, true);
+  assert.ok(changed.baseOutputs.length > 0);
+  assert.ok(changed.headOutputs.length > 0);
+});

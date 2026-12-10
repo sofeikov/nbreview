@@ -78,7 +78,11 @@ export class FilesTree implements vscode.TreeDataProvider<Node> {
   readonly onDidChangeTreeData = this.changed.event;
 
   constructor(private readonly state: ReviewState, private readonly overview: OverviewPage) {
-    state.onDidChange(() => this.changed.fire());
+    state.onDidChange(e => {
+      if (e.session || e.drafts || e.threads || e.viewed || e.filter) {
+        this.changed.fire();
+      }
+    });
     overview.onDidChangeStatus(() => this.changed.fire());
     onDidChangeFileLayout(() => this.changed.fire());
     onDidChangeFileFilter(() => this.changed.fire());

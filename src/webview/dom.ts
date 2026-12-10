@@ -51,8 +51,31 @@ DOMPurify.addHook('afterSanitizeAttributes', node => {
   }
 });
 
+/** Fast check for highlight.js output: only `<span class="hljs-...">` and `</span>` tags, with no other markup. */
+const SAFE_HLJS = /^[^<]*(?:(?:<span class="(?:hljs|language)-[\w -]+">|<\/span>)[^<]*)*$/;
+const SANITIZE_CACHE_SIZE = 256;
+const sanitizeCache = new Map<string, string>();
+const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+
 export function sanitize(html: string): string {
-  return DOMPurify.sanitize(html, { ADD_ATTR: ['target'], FORBID_TAGS: ['style', 'form', 'input', 'button'] });
+  if (SAFE_HLJS.test(html)) {
+    return html;
+  }
+  const key = `${imageBase ?? ''}\u0000${html}`;
+  const hit = sanitizeCache.get(key);
+  if (hit !== undefined) {
+    sanitizeCache.delete(key);
+    sanitizeCache.set(key, hit);
+    return hit;
+  }
+  const clean = DOMPurify.sanitize(html, { ADD_ATTR: ['target'], FORBID_TAGS: ['style', 'form', 'input', 'button'] });
+  if (html.length <= 200_000) {
+    if (sanitizeCache.size >= SANITIZE_CACHE_SIZE) {
+      sanitizeCache.delete(sanitizeCache.keys().next().value!);
+    }
+    sanitizeCache.set(key, clean);
+  }
+  return clean;
 }
 
 /** SVGs of the codicons in icons.json, put in at build time. */
@@ -73,11 +96,10 @@ export function timeAgo(iso?: string): string {
     return '';
   }
   const seconds = (new Date(iso).getTime() - Date.now()) / 1000;
-  const fmt = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
   const units: [Intl.RelativeTimeFormatUnit, number][] = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]];
   for (const [unit, size] of units) {
     if (Math.abs(seconds) >= size) {
-      return fmt.format(Math.round(seconds / size), unit);
+      return relativeTime.format(Math.round(seconds / size), unit);
     }
   }
   return 'just now';

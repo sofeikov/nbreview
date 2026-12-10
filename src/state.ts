@@ -56,6 +56,8 @@ export interface ChangeEvent {
   viewed?: boolean;
   /** Which threads are shown changed. */
   filter?: boolean;
+  /** The stack the pull request belongs to finished loading in the background. */
+  stack?: boolean;
 }
 
 export class ReviewState {
@@ -84,6 +86,13 @@ export class ReviewState {
     this.session = session;
     // The filter belongs to one pull request, so another one may bring the default back.
     this.changed.fire({ session: true, drafts: true, threads: true, viewed: true, ...(this.commentFilter() !== filter ? { filter: true } : {}) });
+    if (session && !session.stack) {
+      void session.loadStack().then(stack => {
+        if (stack && this.session === session) {
+          this.changed.fire({ stack: true });
+        }
+      });
+    }
   }
 
   prKey(): string {

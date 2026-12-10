@@ -53,6 +53,24 @@ const LANGUAGES: Record<string, string> = {
   svg: 'xml', css: 'css', r: 'r', mk: 'makefile',
 };
 
+/** Parsed BibTeX files kept across live updates, least recently used first. */
+const bibCache = new Map<string, ReturnType<typeof parseBibtex>>();
+const BIB_CACHE_SIZE = 32;
+
+function cachedBibtex(text: string): ReturnType<typeof parseBibtex> {
+  const hit = bibCache.get(text);
+  if (hit) {
+    bibCache.delete(text);
+    bibCache.set(text, hit);
+    return hit;
+  }
+  const parsed = parseBibtex(text);
+  if (bibCache.size >= BIB_CACHE_SIZE) {
+    bibCache.delete(bibCache.keys().next().value!);
+  }
+  bibCache.set(text, parsed);
+  return parsed;
+}
 /** The language a file is highlighted in, or `markdown` and `quarto` for the files that are rendered. */
 export function fileLanguage(path: string): string {
   const name = path.slice(path.lastIndexOf('/') + 1);
@@ -120,7 +138,7 @@ export async function loadQuartoContext(path: string, text: string | undefined, 
   if (bibs.length) {
     ctx.bibliography = new Map();
     for (const t of bibs) {
-      for (const [key, v] of parseBibtex(t)) {
+      for (const [key, v] of cachedBibtex(t)) {
         ctx.bibliography.set(key, v);
       }
     }
@@ -233,7 +251,7 @@ export function buildImageViewModel(
     baseSource: [],
     headSource: [],
     ops: [],
-    baseOutputs,
+    baseOutputs: status === 'unchanged' ? [] : baseOutputs,
     headOutputs,
     title: '',
   };
@@ -284,12 +302,13 @@ function modelFromCells(args: {
     noise.whitespace += whitespace ? 1 : 0;
     noise.cells += outputsOnly || whitespace ? 1 : 0;
     const hidden = hide && !!p.base && !!p.head && !sourceChanged && (outputNoise || whitespace);
+    const outputsChanged = p.outputsChanged && !hidden;
     return {
       key: (p.head ?? p.base)!.id + (p.head ? '' : ':removed'),
       status: hidden ? 'unchanged' : p.status,
       moved: p.moved,
       sourceChanged,
-      outputsChanged: p.outputsChanged && !hidden,
+      outputsChanged,
       ...(hidden ? { noiseHidden: outputNoise && whitespace ? 'outputs and whitespace' : outputNoise ? 'outputs' : 'whitespace' } : {}),
       type: any.type,
       baseId: p.base?.id,
@@ -303,7 +322,7 @@ function modelFromCells(args: {
       baseSameAsHead: same || undefined,
       ops: p.lines.map(l => (l.op === 'same' ? { op: 'same', b: l.base, h: l.head } : l.op === 'del' ? { op: 'del', b: l.base } : { op: 'add', h: l.head })),
       ...(args.kind === 'file' ? documentHtml(p, same, args) : markdownHtml(p, same, args.formulaParts)),
-      baseOutputs: (p.base?.outputs ?? []).map(outputVM),
+      baseOutputs: p.base && (outputsChanged || !p.head) ? p.base.outputs.map(outputVM) : [],
       headOutputs: (p.head?.outputs ?? []).map(outputVM),
       title: cellTitle(any),
     };

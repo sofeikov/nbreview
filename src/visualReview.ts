@@ -8,7 +8,7 @@ import { imageMime } from './core/binary.ts';
 import type { Anchor } from './webview/protocol.ts';
 import type { TextReview } from './textReview.ts';
 import { docLinesForAnchor, headerLine } from './core/reviewDoc.ts';
-import type { Finding, HostMessage, PageSpot, QuartoState, RangeState, Side, ViewModel, WebviewMessage } from './webview/protocol.ts';
+import type { Finding, HostMessage, PageSpot, PanelState, QuartoState, RangeState, Side, ViewModel, WebviewMessage } from './webview/protocol.ts';
 import { QuartoBuilds, type BuildTarget } from './quartoBuild.ts';
 import { OutputScripts } from './outputScripts.ts';
 import { resolveRange, type RangeChoice, type ResolvedRange } from './core/range.ts';
@@ -518,7 +518,7 @@ export class VisualReview implements vscode.Disposable {
     await this.builds.build(targets.map(t => t.target), [path], targets.map(t => name(t.side)));
   }
 
-  /** Sends the page what changed, in order: the notebook, then its threads, then the toolbar state. */
+  /** Sends the page what changed, batched into one message so the page draws once instead of up to three times. */
   private async sync(panel: vscode.WebviewPanel, nbPath: string, what: { model?: boolean; threads?: boolean }): Promise<void> {
     const id = ++this.syncCount;
     if (what.model) {
@@ -537,41 +537,50 @@ export class VisualReview implements vscode.Disposable {
     const page = r && (r.from || r.to) ? { describe: r.describe, readOnly: r.readOnly } : undefined;
     const file = s?.files.find(f => f.filename === nbPath);
     if (s && file && !entry) {
-      if (what.model) {
-        const model = await this.fileModel(vm, nbPath, r, page);
-        if (stale()) {
-          return;
-        }
-        this.post(panel, { type: 'model', model: { ...model, findings: this.findingsFor(nbPath, model, r) } });
-      }
+      const [model, quarto] = await Promise.all([
+        what.model ? this.fileModel(vm, nbPath, r, page) : undefined,
+        this.quartoState(nbPath, r),
+      ]);
       if (stale()) {
         return;
       }
-      if (what.threads) {
-        const list = (s.fileThreads.get(nbPath) ?? []).filter(f => keepThread(f.side, r));
-        this.post(panel, { type: 'threads', threads: vm.buildFileThreads(list, gh => this.state.describe(gh)) });
+      const threads = what.threads
+        ? vm.buildFileThreads((s.fileThreads.get(nbPath) ?? []).filter(f => keepThread(f.side, r)), gh => this.state.describe(gh))
+        : undefined;
+      const state = this.panelState(nbPath, range?.state, local, vm, quarto);
+      if (model) {
+        this.post(panel, { type: 'model', model: { ...model, findings: this.findingsFor(nbPath, model, r) }, ...(threads ? { threads } : {}), state });
+      } else if (threads) {
+        this.post(panel, { type: 'threads', threads, state });
+      } else {
+        this.post(panel, { type: 'state', state });
       }
-      this.post(panel, this.stateMessage(nbPath, range?.state, local, vm, await this.quartoState(nbPath, r)));
       return;
     }
+    let model: ViewModel | undefined;
     if (s && entry && what.model) {
       const [base, head] = await Promise.all([r?.from ? s.docAt(nbPath, r.from) : undefined, r?.to ? s.docAt(nbPath, r.to) : undefined]);
       const pr = { number: s.pr.number, title: s.pr.title, url: s.pr.url };
-      const model = vm.buildViewModel(entry, pr, page && { base, head, ...page }, { hideNoise: this.hideNoise(), formulaParts: formulaParts() });
+      const built = vm.buildViewModel(entry, pr, page && { base, head, ...page }, { hideNoise: this.hideNoise(), formulaParts: formulaParts() });
       if (stale()) {
         return;
       }
-      this.post(panel, { type: 'model', model: { ...model, findings: this.findingsFor(nbPath, model, r) } });
+      model = { ...built, findings: this.findingsFor(nbPath, built, r) };
     }
     if (stale()) {
       return;
     }
-    if (what.threads) {
-      const placed = s ? s.threadsFor(nbPath).filter(p => keepThread(p.side, r)) : [];
-      const threads = s && entry ? vm.buildThreads(entry, placed, p => this.state.describe(p.gh)) : [];
-      this.post(panel, { type: 'threads', threads });
+    const threads = what.threads
+      ? (s && entry ? vm.buildThreads(entry, s.threadsFor(nbPath).filter(p => keepThread(p.side, r)), p => this.state.describe(p.gh)) : [])
+      : undefined;
+    const state = this.panelState(nbPath, range?.state, local, vm);
+    if (model) {
+      this.post(panel, { type: 'model', model, ...(threads ? { threads } : {}), state });
+    } else if (threads) {
+      this.post(panel, { type: 'threads', threads, state });
+    } else {
+      this.post(panel, { type: 'state', state });
     }
-    this.post(panel, this.stateMessage(nbPath, range?.state, local, vm));
   }
 
   /**
@@ -769,24 +778,21 @@ export class VisualReview implements vscode.Disposable {
     return { sides, ...(building ? { building } : {}) };
   }
 
-  private stateMessage(nbPath: string, range: RangeState | undefined, local: LocalRepo | undefined, vm: typeof import('./viewModel.ts'), quarto?: QuartoState): HostMessage {
+  private panelState(nbPath: string, range: RangeState | undefined, local: LocalRepo | undefined, vm: typeof import('./viewModel.ts'), quarto?: QuartoState): PanelState {
     const last = this.backStack().at(-1);
     const stack = currentStack(this.state, nbPath);
     return {
-      type: 'state',
-      state: {
-        viewed: this.state.isViewed(nbPath),
-        pending: this.state.pendingCount(),
-        pendingList: vm.buildPendingList(pendingInOrder(this.state)),
-        pendingReview: this.state.hasPendingReview(),
-        ...(this.state.viewerIsAuthor() ? { ownPr: true } : {}),
-        comments: this.state.commentFilter(),
-        ...(range ? { range } : {}),
-        ...(local ? { local: { branch: local.branch, atHead: local.atHead } } : {}),
-        ...(last ? { back: last.path === nbPath ? 'Back' : `Back to ${last.path.split('/').pop()}` } : {}),
-        ...(quarto ? { quarto } : {}),
-        ...(stack ? { stack } : {}),
-      },
+      viewed: this.state.isViewed(nbPath),
+      pending: this.state.pendingCount(),
+      pendingList: vm.buildPendingList(pendingInOrder(this.state)),
+      pendingReview: this.state.hasPendingReview(),
+      ...(this.state.viewerIsAuthor() ? { ownPr: true } : {}),
+      comments: this.state.commentFilter(),
+      ...(range ? { range } : {}),
+      ...(local ? { local: { branch: local.branch, atHead: local.atHead } } : {}),
+      ...(last ? { back: last.path === nbPath ? 'Back' : `Back to ${last.path.split('/').pop()}` } : {}),
+      ...(quarto ? { quarto } : {}),
+      ...(stack ? { stack } : {}),
     };
   }
 

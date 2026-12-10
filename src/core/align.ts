@@ -70,3 +70,43 @@ function within(blocks: AlignBlock[], inner: number, outer: number): boolean {
   }
   return false;
 }
+
+/**
+ * One batched pass of side-by-side gap sizing. Given the measured tops of every anchor block
+ * and the current gap heights, updates `baseHeights` and `headHeights` in place so each anchor
+ * lines up with its partner, propagating each gap's change to the blocks below it. Returns
+ * whether any gap changed by at least 0.5 px.
+ */
+export function alignPass(baseTops: ArrayLike<number>, headTops: ArrayLike<number>, baseHeights: Float64Array, headHeights: Float64Array): boolean {
+  let shiftB = 0;
+  let shiftH = 0;
+  let changed = false;
+  for (let i = 0; i < baseHeights.length; i++) {
+    const d = (headTops[i] + shiftH) - (baseTops[i] + shiftB);
+    if (Math.abs(d) < 0.5) {
+      continue;
+    }
+    changed = true;
+    if (d > 0) {
+      if (headHeights[i] > 0) {
+        const next = Math.max(0, headHeights[i] - d);
+        shiftH += next - headHeights[i];
+        headHeights[i] = next;
+      } else {
+        shiftB += d;
+        baseHeights[i] += d;
+      }
+    } else {
+      const ad = -d;
+      if (baseHeights[i] > 0) {
+        const next = Math.max(0, baseHeights[i] - ad);
+        shiftB += next - baseHeights[i];
+        baseHeights[i] = next;
+      } else {
+        shiftH += ad;
+        headHeights[i] += ad;
+      }
+    }
+  }
+  return changed;
+}

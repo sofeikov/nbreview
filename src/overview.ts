@@ -71,7 +71,7 @@ export class OverviewPage implements vscode.Disposable {
           clearTimeout(this.refetchTimer);
           this.refetchTimer = setTimeout(() => void this.fetch(!!this.panel), 1500);
         }
-        if (e.viewed || e.drafts || e.threads || e.session) {
+        if (e.viewed || e.drafts || e.threads || e.session || e.stack) {
           this.postProgress();
         }
       }),

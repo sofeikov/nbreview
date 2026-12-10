@@ -340,7 +340,7 @@ test('nameMatches looks at the file name and extension only, ignoring case', () 
   assert.equal(nameMatches('run.py', ''), true);
 });
 
-import { alignAnchors, type AlignBlock } from '../src/core/align.ts';
+import { alignAnchors, alignPass, type AlignBlock } from '../src/core/align.ts';
 
 test('side-by-side Markdown: matching blocks are put level, and blocks of one version are noted', () => {
   const top = (start: number, end = start): AlignBlock => ({ start, end, parent: -1 });
@@ -469,4 +469,23 @@ test('formula diff: off, or when the formula cannot be marked part by part, the 
   assert.match(big.head, /md-changed/);
   assert.equal(diffFormula('\\alpha', '\\sum_{i=1}^{n} \\frac{\\beta_i}{\\gamma}', true), undefined);
   assert.ok(diffFormula('\\mathcal{L} = \\sum_n x_n', '\\mathcal{L} = \\sum_n x_n + \\lambda w', false));
+  // Cached formula diffs return the same HTML and fallback on repeat calls.
+  assert.deepEqual(diffFormula('\\mathcal{L} = \\sum_n x_n', '\\mathcal{L} = \\sum_n x_n + \\lambda w', false), diffFormula('\\mathcal{L} = \\sum_n x_n', '\\mathcal{L} = \\sum_n x_n + \\lambda w', false));
+  assert.equal(diffFormula('\\alpha', '\\sum_{i=1}^{n} \\frac{\\beta_i}{\\gamma}', true), undefined);
+});
+
+test('alignPass sizes all gaps in one pass and corrects overshoot in a follow-up pass', () => {
+  const bh = new Float64Array(3);
+  const hh = new Float64Array(3);
+  // First pass: block 0 starts 40 px lower on head (bh[0] = 40); block 1 is then 50 px higher on
+  // head (hh[1] = 50); block 2 is then 10 px higher on base (bh[2] = 10).
+  assert.equal(alignPass([100, 210, 300], [140, 200, 300], bh, hh), true);
+  assert.deepEqual([...bh], [40, 0, 10]);
+  assert.deepEqual([...hh], [0, 50, 0]);
+  // After writing those heights, suppose gap 0 broke margin collapse and pushed base down 12 px too far.
+  assert.equal(alignPass([152, 262, 362], [140, 250, 350], bh, hh), true);
+  assert.deepEqual([...bh], [28, 0, 10]);
+  assert.deepEqual([...hh], [0, 50, 0]);
+  // Once level, another pass changes nothing.
+  assert.equal(alignPass([140, 250, 350], [140, 250, 350], bh, hh), false);
 });

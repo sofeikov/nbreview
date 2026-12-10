@@ -12,7 +12,7 @@ import { versionName } from './paths.ts';
 import { nextReveal, type RevealSearch } from './core/scrollSync.ts';
 import { formulaParts } from './visualReview.ts';
 import type { QuartoRun } from './core/quartoRun.ts';
-import type { HostMessage, QuartoState, Side, WebviewMessage } from './webview/protocol.ts';
+import type { HostMessage, PanelState, QuartoState, Side, WebviewMessage } from './webview/protocol.ts';
 
 /** The files the local diff renders. */
 const RENDERED = /\.(md|markdown|qmd)$/i;
@@ -58,6 +58,8 @@ export class LocalDiff implements vscode.Disposable {
   private viewModel?: Promise<typeof import('./viewModel.ts')>;
   /** The pair the page last got a model of. */
   private shown?: Pair;
+  /** Short-lived cache of Quarto project/bibliography/include reads so live typing doesn't hit disk twice per edit. */
+  private readonly supportFiles = new Map<string, { at: number; value: Promise<string | undefined> }>();
   private readonly disposables: vscode.Disposable[] = [];
   private readonly scripts: OutputScripts;
 
@@ -71,6 +73,7 @@ export class LocalDiff implements vscode.Disposable {
       // A new result redraws the page; a build that moves on only changes its state.
       builds.onDidChange(e => void (e.results ? this.render() : this.refreshState())),
       vscode.workspace.onDidChangeTextDocument(e => this.onDocumentChanged(e.document.uri)),
+      vscode.workspace.onDidSaveTextDocument(() => this.supportFiles.clear()),
       vscode.window.onDidChangeTextEditorVisibleRanges(e => this.onEditorScrolled(e.textEditor)),
       vscode.workspace.onDidChangeConfiguration(e => e.affectsConfiguration('nbreview.formulaDiff') && void this.render()),
     );
@@ -439,7 +442,12 @@ export class LocalDiff implements vscode.Disposable {
   /** Renders the page again when one of its versions changes, after a pause in the typing. */
   private onDocumentChanged(uri: vscode.Uri): void {
     const pair = this.pair;
-    if (!pair || !this.panel || (uri.toString() !== pair.original.toString() && uri.toString() !== pair.modified.toString())) {
+    if (!pair || !this.panel) {
+      return;
+    }
+    if (uri.toString() !== pair.original.toString() && uri.toString() !== pair.modified.toString()) {
+      // Editing a supporting file (_quarto.yml, .bib, an include) invalidates its cached text.
+      this.supportFiles.delete(uri.fsPath);
       return;
     }
     clearTimeout(this.timer);
@@ -553,7 +561,21 @@ export class LocalDiff implements vscode.Disposable {
     const file = vscode.Uri.file(pair.modified.fsPath);
     const folder = vscode.workspace.getWorkspaceFolder(file)?.uri ?? vscode.Uri.joinPath(file, '..');
     const path = file.path.slice(folder.path.replace(/\/$/, '').length + 1);
-    const read = async (p: string) => new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(folder, p)));
+    const first = !this.shown || this.shown.original.toString() !== pair.original.toString() || this.shown.modified.toString() !== pair.modified.toString();
+    if (first) {
+      this.supportFiles.clear();
+    }
+    const now = Date.now();
+    const read = (p: string): Promise<string | undefined> => {
+      const target = vscode.Uri.joinPath(folder, p);
+      const cached = this.supportFiles.get(target.fsPath);
+      if (cached && now - cached.at < 3000) {
+        return cached.value;
+      }
+      const value = Promise.resolve(vscode.workspace.fs.readFile(target)).then(bytes => new TextDecoder().decode(bytes), () => undefined);
+      this.supportFiles.set(target.fsPath, { at: now, value });
+      return value;
+    };
     const [baseCtx, headCtx] = preview
       ? await vm.loadQuartoContext(path, head, read).then(c => [c, c])
       : await Promise.all([vm.loadQuartoContext(path, base, read), vm.loadQuartoContext(path, head, read)]);
@@ -573,10 +595,8 @@ export class LocalDiff implements vscode.Disposable {
     const imageBase = `${this.panel.webview.asWebviewUri(vscode.Uri.joinPath(file, '..')).toString().replace(/\/$/, '')}/`;
     const labels = preview ? { base: '', head: '', preview, imageBase } : { base: versionLabel(pair.original), head: versionLabel(pair.modified), imageBase };
     const model = vm.buildLocalViewModel(this.relativePath(pair.modified), base, head, labels, { hideNoise: this.hideNoise, formulaParts: formulaParts(), quarto: { base: baseCtx, head: headCtx } });
-    const first = !this.shown || this.shown.original.toString() !== pair.original.toString() || this.shown.modified.toString() !== pair.modified.toString();
     this.shown = pair;
-    this.post({ type: 'model', model });
-    this.sendState(quarto);
+    this.post({ type: 'model', model, state: this.panelState(quarto) });
     const drawn = new Promise<void>(resolve => {
       const done = () => {
         clearTimeout(timer);
@@ -626,9 +646,14 @@ export class LocalDiff implements vscode.Disposable {
     return { state, runs };
   }
 
-  /** Sends the page its toolbar state: only the Quarto build, as a local page has no pull request. */
+  /** The page's toolbar state: only the Quarto build, as a local page has no pull request. */
+  private panelState(quarto: QuartoState | undefined): PanelState {
+    return { viewed: false, pending: 0, pendingList: [], pendingReview: false, comments: 'all', ...(quarto ? { quarto } : {}) };
+  }
+
+  /** Sends the page its toolbar state without a new model. */
   private sendState(quarto: QuartoState | undefined): void {
-    this.post({ type: 'state', state: { viewed: false, pending: 0, pendingList: [], pendingReview: false, comments: 'all', ...(quarto ? { quarto } : {}) } });
+    this.post({ type: 'state', state: this.panelState(quarto) });
   }
 
   /** Sends the page the state of its Quarto builds again, without a new model. */
