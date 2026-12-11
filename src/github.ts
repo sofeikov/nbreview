@@ -452,18 +452,17 @@ export class GitHub {
     }
     // The list has short entries without titles; the stack itself has them.
     const res = await this.request(`/repos/${pr.owner}/${pr.repo}/stacks/${found.number}`, { headers });
-    const full = res.ok ? ((await res.json()) as any) : found;
-    const prs: StackPr[] = (full.pull_requests ?? []).map((p: any) => ({
-      number: p.number,
-      title: p.title ?? `#${p.number}`,
-      state: p.merged_at ? 'merged' : p.state === 'closed' ? 'closed' : p.draft ? 'draft' : 'open',
-      headRef: p.head?.ref ?? '',
-      baseRef: p.base?.ref ?? '',
-    }));
-    if (prs.length < 2) {
-      return undefined;
+    const stack = stackFromJson(res.ok ? await res.json() : found);
+    return stack.prs.length < 2 ? undefined : stack;
+  }
+
+  /** A stack by its number, for a pasted stack link. Throws when GitHub has no such stack. */
+  async getStackByNumber(owner: string, repo: string, number: number): Promise<Stack> {
+    const res = await this.request(`/repos/${owner}/${repo}/stacks/${number}`, { headers: { 'X-GitHub-Api-Version': STACKS_API_VERSION } });
+    if (!res.ok) {
+      throw new Error(`Couldn't read stack ${number} of ${owner}/${repo}: GitHub answered ${res.status}.`);
     }
-    return { number: full.number, base: full.base?.ref ?? prs[0].baseRef, prs };
+    return stackFromJson(await res.json());
   }
 
   private async stackFromBranches(pr: PrInfo): Promise<Stack | undefined> {
@@ -1076,4 +1075,16 @@ export class GitHub {
     const input = add ? 'AddReactionInput' : 'RemoveReactionInput';
     await this.graphql(`mutation($input:${input}!){${mutation}(input:$input){reaction{content}}}`, { input: { subjectId, content } });
   }
+}
+
+/** A stack from the Stacks API's JSON. The layers come bottom first. */
+function stackFromJson(json: any): Stack {
+  const prs: StackPr[] = (json.pull_requests ?? []).map((p: any) => ({
+    number: p.number,
+    title: p.title ?? `#${p.number}`,
+    state: p.merged_at ? 'merged' : p.state === 'closed' ? 'closed' : p.draft ? 'draft' : 'open',
+    headRef: p.head?.ref ?? '',
+    baseRef: p.base?.ref ?? '',
+  }));
+  return { number: json.number, base: json.base?.ref ?? prs[0]?.baseRef ?? '', prs };
 }

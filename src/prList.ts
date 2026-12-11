@@ -322,12 +322,13 @@ type PickItem = vscode.QuickPickItem & { key?: string };
 
 /**
  * A searchable list of the pull requests in the view; a typed number, `owner/repo#123` or URL
- * opens that pull request directly. Resolves to `owner/repo#number`, or undefined when dismissed.
+ * opens that pull request directly. A pasted stack URL opens the stack's bottom open layer.
+ * Resolves to `owner/repo#number`, `owner/repo stack N`, or undefined when dismissed.
  */
 export async function pickPullRequest(list: PrList, parseRef: (text: string) => string | undefined): Promise<string | undefined> {
   const picker = vscode.window.createQuickPick<PickItem>();
   picker.title = 'Review notebooks in a pull request';
-  picker.placeholder = 'Search by title, number, author or branch, or paste a pull request URL';
+  picker.placeholder = 'Search by title, number, author or branch, or paste a pull request or stack URL';
   picker.matchOnDescription = true;
   picker.matchOnDetail = true;
   picker.ignoreFocusOut = false;
@@ -359,14 +360,16 @@ export async function pickPullRequest(list: PrList, parseRef: (text: string) => 
       ? [{
           key: typed,
           label: `$(arrow-right) Open ${list.repo && typed.startsWith(`${list.repo.owner}/${list.repo.repo}#`) ? typed.slice(typed.indexOf('#')) : typed}`,
-          description: list.repo && typed.startsWith(`${list.repo.owner}/${list.repo.repo}#`) ? `${list.repo.owner}/${list.repo.repo} · not in the list` : 'not in the list',
+          description: typed.includes(' stack ')
+            ? 'its first open pull request'
+            : list.repo && typed.startsWith(`${list.repo.owner}/${list.repo.repo}#`) ? `${list.repo.owner}/${list.repo.repo} · not in the list` : 'not in the list',
           alwaysShow: true,
         }]
       : [];
     picker.items = [...direct, ...items];
     picker.busy = list.loading;
     if (!items.length && !list.loading && !direct.length) {
-      picker.placeholder = 'No pull requests found. Paste a pull request number or URL';
+      picker.placeholder = 'No pull requests found. Paste a pull request number or URL, or a stack URL';
     }
   };
 

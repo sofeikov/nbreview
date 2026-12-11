@@ -8,7 +8,7 @@ import { VisualReview } from './visualReview.ts';
 import { LocalDiff } from './localDiff.ts';
 import { LocalQuartoBuilds } from './localBuild.ts';
 import { OverviewPage } from './overview.ts';
-import { landingPath } from './core/stack.ts';
+import { firstLayer, landingPath, parseStackRef } from './core/stack.ts';
 import { FilesTree, fileFilter, fileLayout, onDidChangeFileFilter, setFileFilter, initFileLayout, nodePath, nodePaths, nodeTarget, onDidChangeFileLayout, pendingInOrder, reviewOrder, setFileLayout, type Node } from './tree.ts';
 import { allFolders, nameMatches, viewedToggle } from './paths.ts';
 import { githubFileUrl } from './core/navigate.ts';
@@ -559,12 +559,26 @@ async function openPr(arg?: string, focus = true): Promise<void> {
   let input = arg;
   if (!input) {
     input = await pickPullRequest(prList, text => {
+      const stack = parseStackRef(text);
+      if (stack) {
+        return `${stack.owner}/${stack.repo} stack ${stack.number}`;
+      }
       const ref = parsePrInput(text, prList.repo);
       return ref && `${ref.owner}/${ref.repo}#${ref.number}`;
     });
   }
   if (!input) {
     return;
+  }
+  const stackRef = parseStackRef(input);
+  if (stackRef) {
+    const stack = await new GitHub(await getToken(true)).getStackByNumber(stackRef.owner, stackRef.repo, stackRef.number);
+    const layer = firstLayer(stack.prs);
+    if (!layer) {
+      void vscode.window.showErrorMessage(`Stack ${stackRef.number} of ${stackRef.owner}/${stackRef.repo} has no pull requests.`);
+      return;
+    }
+    input = `${stackRef.owner}/${stackRef.repo}#${layer.number}`;
   }
   const target = parsePrInput(input, prList.repo ?? (await currentRepo()));
   if (!target) {

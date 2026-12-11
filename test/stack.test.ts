@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chainFromPulls, landingPath, stackNeighbours, stackNote, stackRows, stackVM, type Stack, type StackPr, type StackVM } from '../src/core/stack.ts';
+import { chainFromPulls, firstLayer, landingPath, parseStackRef, stackNeighbours, stackNote, stackRows, stackVM, type Stack, type StackPr, type StackVM } from '../src/core/stack.ts';
 import { GitHub, type PrInfo } from '../src/github.ts';
 
 const pull = (number: number, baseRef: string, headRef: string, draft = false) => ({ number, title: `PR ${number}`, draft, baseRef, headRef });
@@ -153,4 +153,21 @@ test('getStack falls back to the branch chain without the Stacks API', async () 
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('parseStackRef reads stack links and the picker form, not pull request links', () => {
+  const ref = { owner: 'octo', repo: 'hello.world', number: 42 };
+  assert.deepEqual(parseStackRef('https://github.com/octo/hello.world/stack/42'), ref);
+  assert.deepEqual(parseStackRef('github.com/octo/hello.world/stacks/42/files'), ref);
+  assert.deepEqual(parseStackRef(' octo/hello.world stack 42 '), ref);
+  assert.equal(parseStackRef('https://github.com/octo/hello.world/pull/42'), undefined);
+  assert.equal(parseStackRef('octo/hello.world#42'), undefined);
+});
+
+test('firstLayer skips merged and closed layers at the bottom', () => {
+  const layer = (number: number, state: StackPr['state']): StackPr => ({ number, title: '', state, headRef: '', baseRef: '' });
+  assert.equal(firstLayer([layer(1, 'open'), layer(2, 'open')])?.number, 1);
+  assert.equal(firstLayer([layer(1, 'merged'), layer(2, 'closed'), layer(3, 'draft')])?.number, 3);
+  assert.equal(firstLayer([layer(1, 'merged'), layer(2, 'merged')])?.number, 1);
+  assert.equal(firstLayer([]), undefined);
 });

@@ -227,3 +227,24 @@ export function stackVM(stack: Stack, current: number, progress: { files: number
 export function landingPath(order: string[], isViewed: (path: string) => boolean, from: string): string | undefined {
   return order.includes(from) ? from : order.find(p => !isViewed(p));
 }
+
+/** A stack named by its repository and number on GitHub. */
+export interface StackRef {
+  owner: string;
+  repo: string;
+  number: number;
+}
+
+/**
+ * Reads a stack link: GitHub's stack page (`github.com/owner/repo/stack/42`, also with
+ * `stacks`) or `owner/repo stack 42`, the form the pull request picker gives back.
+ */
+export function parseStackRef(input: string): StackRef | undefined {
+  const m = /github\.com\/([^/\s]+)\/([^/\s]+)\/stacks?\/(\d+)/.exec(input) ?? /^([^/\s]+)\/([^\s]+) stack (\d+)$/.exec(input.trim());
+  return m ? { owner: m[1], repo: m[2], number: Number(m[3]) } : undefined;
+}
+
+/** The layer a stack link opens: the bottom layer that isn't merged or closed, else the bottom one. */
+export function firstLayer(prs: StackPr[]): StackPr | undefined {
+  return prs.find(p => p.state === 'open' || p.state === 'draft') ?? prs[0];
+}
