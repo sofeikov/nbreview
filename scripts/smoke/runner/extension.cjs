@@ -28,7 +28,8 @@ async function activate() {
   const timer = setInterval(() => {
     if (fs.existsSync(close)) {
       clearInterval(timer);
-      void vscode.commands.executeCommand('workbench.action.closeWindow');
+      // On macOS, closing the last window leaves VS Code running in the Dock; quit so the driver sees it exit.
+      void vscode.commands.executeCommand(process.platform === 'darwin' ? 'workbench.action.quit' : 'workbench.action.closeWindow');
     }
   }, 200);
 }

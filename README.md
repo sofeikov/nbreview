@@ -203,6 +203,9 @@ The core does not use the VS Code API and is in `src/core/`:
 
 ## Changelog
 
+### 0.47.1
+- **Large files diff line by line.** A file with changes more than about 2,000 lines apart fell back to marking the whole middle as deleted and added, shifting the split diff out of alignment and inflating the line counts. Line diffs now use a linear-space Myers diff with hunk compaction, so large files stay aligned and fast.
+
 ### 0.47.0
 - **Open a stack by its link.** In **Notebook Review: Open Pull Request…**, paste a stack URL (`github.com/owner/repo/stack/42`). The extension opens the stack's bottom pull request that isn't merged or closed.
 

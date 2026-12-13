@@ -506,3 +506,111 @@ test('unchanged notebook outputs are not duplicated in baseOutputs', () => {
   assert.ok(changed.baseOutputs.length > 0);
   assert.ok(changed.headOutputs.length > 0);
 });
+
+function checkDiffInvariants(a: string[], b: string[], ops: ReturnType<typeof diffLines>): void {
+  const seenBase: number[] = [];
+  const seenHead: number[] = [];
+  for (const op of ops) {
+    if (op.op === 'same') {
+      assert.equal(a[op.base], b[op.head]);
+      seenBase.push(op.base);
+      seenHead.push(op.head);
+    } else if (op.op === 'del') {
+      seenBase.push(op.base);
+    } else {
+      seenHead.push(op.head);
+    }
+  }
+  assert.deepEqual(seenBase, a.map((_, i) => i));
+  assert.deepEqual(seenHead, b.map((_, j) => j));
+}
+
+test('line diff aligns large files past the old quadratic limit quickly and accurately', () => {
+  const base = Array.from({ length: 5000 }, (_, i) => `line_${i}`);
+  const head = [
+    ...base.slice(0, 7),
+    'import math',
+    ...base.slice(7, 2500),
+    ...Array.from({ length: 1500 }, (_, i) => `added_${i}`),
+    ...base.slice(2500, 4900),
+    'line_4900_edited',
+    ...base.slice(4901),
+  ];
+  const t0 = performance.now();
+  const ops = diffLines(base, head);
+  const elapsedMs = performance.now() - t0;
+
+  checkDiffInvariants(base, head, ops);
+  assert.equal(ops.filter(o => o.op === 'add').length, 1502);
+  assert.equal(ops.filter(o => o.op === 'del').length, 1);
+  assert.equal(ops.filter(o => o.op === 'same').length, 4999);
+  assert.ok(ops.some(o => o.op === 'same' && o.base === 7 && o.head === 8));
+  assert.ok(elapsedMs < 500, `expected < 500 ms, took ${elapsedMs.toFixed(1)} ms`);
+});
+
+test('line diff handles empty, identical, disjoint, single-line, and compacted hunks', () => {
+  assert.deepEqual(diffLines([], []), []);
+  assert.deepEqual(diffLines(['a', 'b'], ['a', 'b']), [
+    { op: 'same', base: 0, head: 0 },
+    { op: 'same', base: 1, head: 1 },
+  ]);
+  assert.deepEqual(diffLines(['a'], ['b']), [
+    { op: 'del', base: 0 },
+    { op: 'add', head: 0 },
+  ]);
+
+  const disjointA = Array.from({ length: 5000 }, (_, i) => `old_${i}`);
+  const disjointB = Array.from({ length: 5000 }, (_, i) => `new_${i}`);
+  const disjointOps = diffLines(disjointA, disjointB);
+  checkDiffInvariants(disjointA, disjointB, disjointOps);
+  assert.equal(disjointOps.filter(o => o.op === 'same').length, 0);
+
+  // An inserted function between two blank lines should include its trailing blank line,
+  // not split the previous function's closing line.
+  const fBase = ['def f():', '    return 1', '', 'def h():', '    return 3'];
+  const fHead = ['def f():', '    return 1', '', 'def g():', '    return 2', '', 'def h():', '    return 3'];
+  const fOps = diffLines(fBase, fHead);
+  checkDiffInvariants(fBase, fHead, fOps);
+  assert.deepEqual(
+    fOps.filter(o => o.op === 'add').map(o => fHead[o.head]),
+    ['def g():', '    return 2', ''],
+  );
+});
+
+test('line diff matches reference LCS length across random small sequences', () => {
+  const dpLcsLength = (a: string[], b: string[]): number => {
+    const dp = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
+    for (let i = a.length - 1; i >= 0; i--) {
+      for (let j = b.length - 1; j >= 0; j--) {
+        dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    return dp[0][0];
+  };
+
+  let seed = 0x12345678;
+  const next = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed;
+  };
+  const alphabet = ['a', 'b', 'c', 'd'];
+  const seq = (len: number) => Array.from({ length: len }, () => alphabet[next() % alphabet.length]);
+
+  for (let trial = 0; trial < 120; trial++) {
+    const a = seq(next() % 25);
+    const b = seq(next() % 25);
+    const ops = diffLines(a, b);
+    checkDiffInvariants(a, b, ops);
+    assert.equal(ops.filter(o => o.op === 'same').length, dpLcsLength(a, b), `trial ${trial}`);
+  }
+});
+
+test('line diff stays fast and valid on large repeated-line inputs', () => {
+  const a = Array.from({ length: 3000 }, (_, i) => (i % 3 === 0 ? 'x' : 'y'));
+  const b = Array.from({ length: 3000 }, (_, i) => (i % 5 === 0 ? 'y' : 'x'));
+  const t0 = performance.now();
+  const ops = diffLines(a, b);
+  const elapsedMs = performance.now() - t0;
+  checkDiffInvariants(a, b, ops);
+  assert.ok(elapsedMs < 1000, `expected < 1000 ms, took ${elapsedMs.toFixed(1)} ms`);
+});

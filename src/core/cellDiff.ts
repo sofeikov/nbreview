@@ -158,8 +158,98 @@ export function onlyWhitespaceDiffers(a: string[], b: string[]): boolean {
   return x.length === y.length && x.every((l, i) => l === y[i]);
 }
 
-/** Line diff: common prefix/suffix, then LCS on the middle. */
+/** Line diff: linear-space Myers LCS followed by hunk compaction. */
 export function diffLines(a: string[], b: string[]): LineOp[] {
+  const changedA = new Uint8Array(a.length).fill(1);
+  const changedB = new Uint8Array(b.length).fill(1);
+  for (const [i, j] of lcsPairs(a, b)) {
+    changedA[i] = 0;
+    changedB[j] = 0;
+  }
+  compactChanges(a, changedA);
+  compactChanges(b, changedB);
+
+  const ops: LineOp[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    while (i < a.length && changedA[i]) {
+      ops.push({ op: 'del', base: i++ });
+    }
+    while (j < b.length && changedB[j]) {
+      ops.push({ op: 'add', head: j++ });
+    }
+    while (i < a.length && j < b.length && !changedA[i] && !changedB[j]) {
+      ops.push({ op: 'same', base: i++, head: j++ });
+    }
+  }
+  return ops;
+}
+
+/**
+ * Slides each changed run across identical boundary lines (like git's xdl_change_compact) so
+ * adjacent hunks merge when possible and boundaries prefer ending on a blank line.
+ */
+function compactChanges(lines: string[], changed: Uint8Array): void {
+  const n = lines.length;
+  let i = 0;
+  while (i < n) {
+    if (!changed[i]) {
+      i++;
+      continue;
+    }
+    let start = i;
+    let end = i;
+    while (end < n && changed[end]) {
+      end++;
+    }
+    // Slide forward to merge with any subsequent run separated by identical lines.
+    let merged = true;
+    while (merged) {
+      merged = false;
+      while (end < n && !changed[end] && lines[start] === lines[end]) {
+        changed[start++] = 0;
+        changed[end++] = 1;
+      }
+      while (end < n && changed[end]) {
+        end++;
+        merged = true;
+      }
+    }
+    // Within the equivalent slide range above `end`, prefer ending on a blank line.
+    let s = start;
+    let e = end;
+    let bestS = start;
+    let bestE = end;
+    while (s > 0 && !changed[s - 1] && lines[s - 1] === lines[e - 1]) {
+      s--;
+      e--;
+      if (!lines[bestE - 1].trim()) {
+        break;
+      }
+      if (!lines[e - 1].trim()) {
+        bestS = s;
+        bestE = e;
+        break;
+      }
+    }
+    if (bestS !== start) {
+      for (let k = start; k < end; k++) {
+        changed[k] = 0;
+      }
+      for (let k = bestS; k < bestE; k++) {
+        changed[k] = 1;
+      }
+    }
+    i = end;
+  }
+}
+
+/**
+ * Index pairs of a longest common subsequence using linear-space Myers divide-and-conquer,
+ * after stripping common edges and lines that appear on only one side.
+ */
+function lcsPairs(a: string[], b: string[]): [number, number][] {
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) {
     start++;
@@ -170,64 +260,260 @@ export function diffLines(a: string[], b: string[]): LineOp[] {
     endA--;
     endB--;
   }
-  const ops: LineOp[] = [];
-  for (let i = 0; i < start; i++) {
-    ops.push({ op: 'same', base: i, head: i });
-  }
-  const midA = a.slice(start, endA);
-  const midB = b.slice(start, endB);
-  if (midA.length * midB.length > 4_000_000) {
-    midA.forEach((_, i) => ops.push({ op: 'del', base: start + i }));
-    midB.forEach((_, i) => ops.push({ op: 'add', head: start + i }));
-  } else {
-    let i = 0;
-    let j = 0;
-    for (const [pi, pj] of lcsPairs(midA, midB)) {
-      for (; i < pi; i++) {
-        ops.push({ op: 'del', base: start + i });
-      }
-      for (; j < pj; j++) {
-        ops.push({ op: 'add', head: start + j });
-      }
-      ops.push({ op: 'same', base: start + i++, head: start + j++ });
-    }
-    for (; i < midA.length; i++) {
-      ops.push({ op: 'del', base: start + i });
-    }
-    for (; j < midB.length; j++) {
-      ops.push({ op: 'add', head: start + j });
-    }
-  }
-  for (let k = 0; k < a.length - endA; k++) {
-    ops.push({ op: 'same', base: endA + k, head: endB + k });
-  }
-  return ops;
-}
-
-/** Index pairs of a longest common subsequence. */
-function lcsPairs(a: string[], b: string[]): [number, number][] {
-  const n = a.length;
-  const m = b.length;
-  if (!n || !m) {
-    return [];
-  }
-  const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
   const pairs: [number, number][] = [];
-  let i = 0;
-  let j = 0;
-  while (i < n && j < m) {
-    if (a[i] === b[j]) {
-      pairs.push([i++, j++]);
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      i++;
-    } else {
-      j++;
+  for (let i = 0; i < start; i++) {
+    pairs.push([i, i]);
+  }
+
+  const midALen = endA - start;
+  const midBLen = endB - start;
+  if (midALen > 0 && midBLen > 0) {
+    // Intern lines from `a` and drop lines absent from the other side, since they cannot match.
+    const idOf = new Map<string, number>();
+    const rawA = new Int32Array(midALen);
+    for (let i = 0; i < midALen; i++) {
+      const line = a[start + i];
+      let id = idOf.get(line);
+      if (id === undefined) {
+        id = idOf.size;
+        idOf.set(line, id);
+      }
+      rawA[i] = id;
     }
+    const inB = new Uint8Array(idOf.size);
+    const rawB = new Int32Array(midBLen);
+    let countB = 0;
+    for (let j = 0; j < midBLen; j++) {
+      const id = idOf.get(b[start + j]);
+      if (id !== undefined) {
+        inB[id] = 1;
+        rawB[j] = id;
+        countB++;
+      } else {
+        rawB[j] = -1;
+      }
+    }
+    let countA = 0;
+    for (let i = 0; i < midALen; i++) {
+      if (inB[rawA[i]]) {
+        countA++;
+      }
+    }
+
+    if (countA > 0 && countB > 0) {
+      const fa = new Int32Array(countA);
+      const ia = new Int32Array(countA);
+      let p = 0;
+      for (let i = 0; i < midALen; i++) {
+        const id = rawA[i];
+        if (inB[id]) {
+          fa[p] = id;
+          ia[p] = start + i;
+          p++;
+        }
+      }
+      const fb = new Int32Array(countB);
+      const ib = new Int32Array(countB);
+      p = 0;
+      for (let j = 0; j < midBLen; j++) {
+        const id = rawB[j];
+        if (id >= 0) {
+          fb[p] = id;
+          ib[p] = start + j;
+          p++;
+        }
+      }
+
+      const offset = countA + countB + 2;
+      const vf = new Int32Array(2 * offset + 1);
+      const vb = new Int32Array(2 * offset + 1);
+
+      const solve = (a0: number, n: number, b0: number, m: number): void => {
+        while (n > 0 && m > 0 && fa[a0] === fb[b0]) {
+          pairs.push([ia[a0], ib[b0]]);
+          a0++;
+          b0++;
+          n--;
+          m--;
+        }
+        let suf = 0;
+        while (n > 0 && m > 0 && fa[a0 + n - 1] === fb[b0 + m - 1]) {
+          n--;
+          m--;
+          suf++;
+        }
+        if (n > 0 && m > 0) {
+          const delta = n - m;
+          const odd = (delta & 1) !== 0;
+          const maxD = Math.ceil((n + m) / 2);
+          // Bound work on pathological repeated-line inputs so diffs never stall.
+          const limit = Math.max(1024, Math.ceil(Math.sqrt(n + m)) * 16);
+          const cap = Math.min(maxD, limit);
+          vf[offset] = 0;
+          vb[offset] = n;
+          let sx = 0;
+          let sy = 0;
+          let ex = 0;
+          let ey = 0;
+          let found = false;
+          let fLo = 0;
+          let fHi = 0;
+          let bLo = 0;
+          let bHi = 0;
+
+          for (let d = 1; d <= cap && !found; d++) {
+            const prevFLo = fLo;
+            const prevFHi = fHi;
+            const nextFLo = Math.max(-d, -m);
+            const nextFHi = Math.min(d, n);
+            const fStart = ((nextFLo - d) & 1) !== 0 ? nextFLo + 1 : nextFLo;
+            const fEnd = ((nextFHi - d) & 1) !== 0 ? nextFHi - 1 : nextFHi;
+            for (let k = fStart; k <= fEnd; k += 2) {
+              let x = -1;
+              if (k - 1 >= prevFLo && k - 1 <= prevFHi) {
+                const px = vf[offset + k - 1];
+                if (px >= 0 && px < n) {
+                  x = px + 1;
+                }
+              }
+              if (k + 1 >= prevFLo && k + 1 <= prevFHi) {
+                const px = vf[offset + k + 1];
+                if (px >= 0 && px - k <= m && px > x) {
+                  x = px;
+                }
+              }
+              if (x < 0) {
+                vf[offset + k] = -1;
+                continue;
+              }
+              let y = x - k;
+              const x0 = x;
+              const y0 = y;
+              while (x < n && y < m && fa[a0 + x] === fb[b0 + y]) {
+                x++;
+                y++;
+              }
+              vf[offset + k] = x;
+              if (odd) {
+                const c = k - delta;
+                if (c >= bLo && c <= bHi) {
+                  const bx = vb[offset + c];
+                  if (bx <= n && x >= bx) {
+                    sx = x0;
+                    sy = y0;
+                    ex = x;
+                    ey = y;
+                    found = true;
+                    break;
+                  }
+                }
+              }
+            }
+            fLo = fStart;
+            fHi = fEnd;
+            if (found) {
+              break;
+            }
+
+            const prevBLo = bLo;
+            const prevBHi = bHi;
+            const nextBLo = Math.max(-d, -n);
+            const nextBHi = Math.min(d, m);
+            const bStart = ((nextBLo - d) & 1) !== 0 ? nextBLo + 1 : nextBLo;
+            const bEnd = ((nextBHi - d) & 1) !== 0 ? nextBHi - 1 : nextBHi;
+            for (let c = bStart; c <= bEnd; c += 2) {
+              const k = c + delta;
+              let x = n + 1;
+              if (c + 1 >= prevBLo && c + 1 <= prevBHi) {
+                const px = vb[offset + c + 1];
+                if (px <= n && px > 0) {
+                  x = px - 1;
+                }
+              }
+              if (c - 1 >= prevBLo && c - 1 <= prevBHi) {
+                const px = vb[offset + c - 1];
+                if (px <= n && px - k >= 0 && px < x) {
+                  x = px;
+                }
+              }
+              if (x > n) {
+                vb[offset + c] = n + 1;
+                continue;
+              }
+              let y = x - k;
+              const x1 = x;
+              const y1 = y;
+              while (x > 0 && y > 0 && fa[a0 + x - 1] === fb[b0 + y - 1]) {
+                x--;
+                y--;
+              }
+              vb[offset + c] = x;
+              if (!odd && k >= fLo && k <= fHi) {
+                const fx = vf[offset + k];
+                if (fx >= 0 && fx >= x) {
+                  sx = x;
+                  sy = y;
+                  ex = x1;
+                  ey = y1;
+                  found = true;
+                  break;
+                }
+              }
+            }
+            bLo = bStart;
+            bHi = bEnd;
+          }
+
+          if (!found) {
+            // Split at the furthest-reaching in-bounds frontier point when the step cap hits.
+            let bestScore = -1;
+            for (let k = fLo; k <= fHi; k += 2) {
+              const x = vf[offset + k];
+              if (x >= 0 && x <= n) {
+                const y = x - k;
+                const s = x + y;
+                if (y >= 0 && y <= m && s > 0 && s < n + m && s > bestScore) {
+                  bestScore = s;
+                  sx = ex = x;
+                  sy = ey = y;
+                }
+              }
+            }
+            for (let c = bLo; c <= bHi; c += 2) {
+              const x = vb[offset + c];
+              if (x >= 0 && x <= n) {
+                const y = x - (c + delta);
+                const s = n - x + (m - y);
+                if (y >= 0 && y <= m && x + y > 0 && x + y < n + m && s > bestScore) {
+                  bestScore = s;
+                  sx = ex = x;
+                  sy = ey = y;
+                }
+              }
+            }
+            if (bestScore < 0) {
+              sx = ex = n >> 1;
+              sy = ey = m >> 1;
+            }
+          }
+
+          solve(a0, sx, b0, sy);
+          for (let t = 0; t < ex - sx; t++) {
+            pairs.push([ia[a0 + sx + t], ib[b0 + sy + t]]);
+          }
+          solve(a0 + ex, n - ex, b0 + ey, m - ey);
+        }
+        for (let t = 0; t < suf; t++) {
+          pairs.push([ia[a0 + n + t], ib[b0 + m + t]]);
+        }
+      };
+
+      solve(0, countA, 0, countB);
+    }
+  }
+
+  for (let k = 0; k < a.length - endA; k++) {
+    pairs.push([endA + k, endB + k]);
   }
   return pairs;
 }
