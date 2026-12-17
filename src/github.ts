@@ -541,6 +541,18 @@ export class GitHub {
     }));
   }
 
+  /**
+   * The pull request's whole diff, which has the patches the file list leaves out because they
+   * are large. Undefined when GitHub refuses it (a diff too large for it to make).
+   */
+  async getPullDiff(owner: string, repo: string, number: number): Promise<string | undefined> {
+    const res = await this.request(`/repos/${owner}/${repo}/pulls/${number}`, { accept: 'application/vnd.github.diff' });
+    if (!res.ok) {
+      return undefined;
+    }
+    return res.text();
+  }
+
   /** Raw file content at a commit, or undefined when the file doesn't exist there. */
   async getContent(owner: string, repo: string, path: string, ref: string): Promise<string | undefined> {
     const bytes = await this.getBytes(owner, repo, path, ref);

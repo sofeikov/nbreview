@@ -203,6 +203,9 @@ The core does not use the VS Code API and is in `src/core/`:
 
 ## Changelog
 
+### 0.47.2
+- **Comments on large files stay on their line.** GitHub leaves out the diff of a file whose changes are large, such as a long Quarto report or a big CSV. Every comment on such a file was posted as a comment on the whole file and showed at its top. The extension now reads those lines from the pull request's whole diff, so a comment is posted on the line where you made it.
+
 ### 0.47.1
 - **Large files diff line by line.** A file with changes more than about 2,000 lines apart fell back to marking the whole middle as deleted and added, shifting the split diff out of alignment and inflating the line counts. Line diffs now use a linear-space Myers diff with hunk compaction, so large files stay aligned and fast.
 

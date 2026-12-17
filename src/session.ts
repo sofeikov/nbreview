@@ -3,7 +3,7 @@
 import type { GhThread, GitHub, LastReview, PrFile, PrInfo } from './github.ts';
 import { emptyNotebook, parseNotebook } from './core/notebook.ts';
 import { buildReviewDoc, docLineForSource, type ReviewDoc } from './core/reviewDoc.ts';
-import { parsePatch, type CommentableLines } from './core/patch.ts';
+import { addedFilePatch, parsePatch, splitDiff, type CommentableLines } from './core/patch.ts';
 import { locateNotebookThread, matchExportedLine, nbdevSourceForLine, type Side } from './core/anchor.ts';
 import { locateFileThread } from './core/fileComments.ts';
 import { diffCells, notebookChangesFromPairs, type CellPair, type NotebookChanges } from './core/cellDiff.ts';
@@ -115,6 +115,7 @@ export class ReviewSession {
     session.viewedDismissed = viewed.dismissed;
     session.lastReview = lastReview;
     session.viewerIsAuthor = found.viewerIsAuthor;
+    await session.loadMissingPatches();
     progress?.(`Loading ${files.filter(isNotebook).length} notebooks…`);
     await Promise.all([
       session.loadFiles(),
@@ -132,6 +133,29 @@ export class ReviewSession {
     const stack = await this.gh.getStack(this.pr).catch(() => undefined);
     this.stack = stack;
     return stack;
+  }
+
+  /**
+   * GitHub's file list has no patch for a file whose diff is large. Without one, no line of the
+   * file would take a line comment, and every comment on it would become a file comment. The
+   * pull request's whole diff still has those patches. When GitHub refuses that too, a file the
+   * pull request adds is all added lines; another file stays without a patch.
+   */
+  private async loadMissingPatches(): Promise<void> {
+    // A binary file has no patch and no line counts.
+    const missing = this.files.filter(f => f.patch === undefined && f.additions + f.deletions > 0);
+    if (!missing.length) {
+      return;
+    }
+    const diff = await this.gh.getPullDiff(this.pr.owner, this.pr.repo, this.pr.number).catch(() => undefined);
+    const patches = diff === undefined ? new Map<string, string>() : splitDiff(diff);
+    await pool(missing, 8, async file => {
+      file.patch = patches.get(file.filename);
+      if (file.patch === undefined && file.status === 'added') {
+        const text = await this.content(file.filename, 'RIGHT').catch(() => undefined);
+        file.patch = text === undefined ? undefined : addedFilePatch(text);
+      }
+    });
   }
 
   /** Works out which files changed after the viewer's last review. */
@@ -182,8 +206,7 @@ export class ReviewSession {
 
   /**
    * The hygiene checks on what the pull request adds to a file (worked out once). A notebook is
-   * checked cell by cell; another file in the added lines of its patch, so a file GitHub gives no
-   * patch for (a very large diff) has no findings.
+   * checked cell by cell; another file in the added lines of its patch.
    */
   findings(path: string): Finding[] {
     let found = this.checks.get(path);

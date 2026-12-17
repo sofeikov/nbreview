@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseNotebook } from '../src/core/notebook.ts';
 import { buildReviewDoc, docLineForSource, headerLine } from '../src/core/reviewDoc.ts';
-import { parsePatch } from '../src/core/patch.ts';
+import { addedFilePatch, parsePatch, splitDiff } from '../src/core/patch.ts';
 import {
   replaceBodyText,
   locateNotebookThread,
@@ -488,4 +488,84 @@ test('alignPass sizes all gaps in one pass and corrects overshoot in a follow-up
   assert.deepEqual([...hh], [0, 50, 0]);
   // Once level, another pass changes nothing.
   assert.equal(alignPass([140, 250, 350], [140, 250, 350], bh, hh), false);
+});
+
+// A pull request's whole diff, as GitHub's `.diff` gives it: a changed file whose hunk removes a
+// line that looks like a `---` header, an added file, a deleted one, a binary one, a rename with
+// no changes and a path git quotes.
+const WHOLE_DIFF = [
+  'diff --git a/src/a.py b/src/a.py',
+  'index 1111111..2222222 100644',
+  '--- a/src/a.py',
+  '+++ b/src/a.py',
+  '@@ -1,3 +1,3 @@',
+  ' x = 1',
+  '--- old',
+  '+y = 2',
+  ' z = 3',
+  '@@ -10,2 +10,3 @@ def f():',
+  ' a',
+  '+b',
+  ' c',
+  'diff --git a/docs/report.qmd b/docs/report.qmd',
+  'new file mode 100644',
+  'index 0000000..3333333',
+  '--- /dev/null',
+  '+++ b/docs/report.qmd',
+  '@@ -0,0 +1,2 @@',
+  '+# Title',
+  '+text',
+  '\\ No newline at end of file',
+  'diff --git a/gone.txt b/gone.txt',
+  'deleted file mode 100644',
+  'index 4444444..0000000',
+  '--- a/gone.txt',
+  '+++ /dev/null',
+  '@@ -1 +0,0 @@',
+  '-bye',
+  'diff --git a/pkg.whl b/pkg.whl',
+  'new file mode 100644',
+  'index 0000000..5555555',
+  'Binary files /dev/null and b/pkg.whl differ',
+  'diff --git a/old.md b/new.md',
+  'similarity index 100%',
+  'rename from old.md',
+  'rename to new.md',
+  'diff --git "a/caf\\303\\251 \\"x\\".md" "b/caf\\303\\251 \\"x\\".md"',
+  'index 6666666..7777777 100644',
+  '--- "a/caf\\303\\251 \\"x\\".md"',
+  '+++ "b/caf\\303\\251 \\"x\\".md"',
+  '@@ -1 +1 @@',
+  '-a',
+  '+b',
+  '',
+].join('\n');
+
+test('splitDiff gives each file its patch, as the file list would', () => {
+  const patches = splitDiff(WHOLE_DIFF);
+  assert.deepEqual([...patches.keys()], ['src/a.py', 'docs/report.qmd', 'gone.txt', 'café "x".md']);
+  assert.equal(patches.get('src/a.py'), '@@ -1,3 +1,3 @@\n x = 1\n--- old\n+y = 2\n z = 3\n@@ -10,2 +10,3 @@ def f():\n a\n+b\n c');
+  assert.equal(patches.get('docs/report.qmd'), '@@ -0,0 +1,2 @@\n+# Title\n+text\n\\ No newline at end of file');
+  assert.equal(patches.get('gone.txt'), '@@ -1 +0,0 @@\n-bye');
+  assert.equal(patches.get('café "x".md'), '@@ -1 +1 @@\n-a\n+b');
+  assert.deepEqual([...parsePatch(patches.get('src/a.py')).right], [1, 2, 3, 10, 11, 12]);
+  assert.deepEqual([...parsePatch(patches.get('src/a.py')).left], [1, 2, 3, 10, 11]);
+});
+
+test('addedFilePatch makes every line of an added file commentable', () => {
+  const patch = addedFilePatch('a\nb\nc\n');
+  assert.equal(patch, '@@ -0,0 +1,3 @@\n+a\n+b\n+c');
+  assert.deepEqual([...parsePatch(patch).right], [1, 2, 3]);
+  assert.equal(addedFilePatch(''), undefined);
+});
+
+test('a comment on a large added file stays on its line once the patch is filled in', () => {
+  const lines = Array.from({ length: 2017 }, (_, i) => `line ${i + 1}`).join('\n');
+  const plan = (patch: string | undefined) => planFileComment({
+    path: 'docs/report.qmd', side: 'RIGHT', startLine: 1500, endLine: 1500, commentable: parsePatch(patch), text: 'x',
+  });
+  assert.equal(plan(undefined).subjectType, 'FILE');
+  const filled = plan(addedFilePatch(lines));
+  assert.equal(filled.subjectType, 'LINE');
+  assert.equal(filled.line, 1500);
 });
